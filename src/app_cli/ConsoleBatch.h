@@ -22,6 +22,7 @@
 #define CONSOLEBATCH_H_
 
 #include <QString>
+#include <QJsonObject>
 #include <set>
 #include <vector>
 
@@ -54,10 +55,18 @@ public:
     ConsoleBatch(QString const project_file);
 
     void process();
-    void saveProject(QString const project_file);
+    bool saveProject(QString const project_file);
+    int pageCount() const;
+    int pageErrorCount() const
+    {
+        return m_pageErrors;
+    }
+
+    static void printJsonLine(QJsonObject const& obj);
 private:
     bool batch;
     bool debug;
+    int m_pageErrors;
     IntrusivePtr<FileNameDisambiguator> m_ptrDisambiguator;
     IntrusivePtr<ProjectPages> m_ptrPages;
     IntrusivePtr<StageSequence> m_ptrStages;
@@ -81,6 +90,9 @@ private:
     void setupOutput(std::set<PageId> allPages);
 
     void checkImageFiles() const;
+
+    QString stageName(int idx) const;
+    QJsonObject pageResult(int idx, PageId const& page_id) const;
 
     IntrusivePtr<LoadFileTask> createCompositeTask(
         PageInfo const& page,

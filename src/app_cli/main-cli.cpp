@@ -183,12 +183,19 @@ int main(int argc, char** argv)
     }
 
     // The parser gives "true" for an option without a value, and that is not a directory.
-    if (cli.hasRenderPreview() && cli.getRenderPreviewDirectory() == "true") {
+    if (cli.renderPreviewGiven()
+            && (!cli.hasRenderPreview() || cli.getRenderPreviewDirectory() == "true")) {
         std::cerr << "Use --render-preview=<directory>." << std::endl;
+        if (json) {
+            printRunError(QStringLiteral("invalid --render-preview value"));
+        }
         return 1;
     }
     if (cli.hasRenderPreviewSize() && cli.getRenderPreviewSize() <= 0) {
         std::cerr << "Use --render-preview-size=<pixels> with a positive number." << std::endl;
+        if (json) {
+            printRunError(QStringLiteral("invalid --render-preview-size value"));
+        }
         return 1;
     }
 
@@ -201,10 +208,6 @@ int main(int argc, char** argv)
             cbatch.reset(new ConsoleBatch(cli.images(), cli.outputDirectory(), cli.getLayoutDirection()));
         }
         cbatch->process();
-        if (cli.hasOutputProject() && !cbatch->saveProject(cli.outputProjectFile()) && json) {
-            printRunError(QStringLiteral("cannot write the project file"));
-            return 1;
-        }
     } catch (std::exception const& e) {
         std::cerr << e.what() << std::endl;
         if (json) {
@@ -213,27 +216,39 @@ int main(int argc, char** argv)
         exit(1);
     }
 
-    if (json) {
-        QJsonObject ev;
-        ev["event"] = QStringLiteral("run_end");
-        ev["status"] = QStringLiteral("ok");
-        ev["pages"] = cbatch->pageCount();
-        ev["page_errors"] = cbatch->pageErrorCount();
-        if (cli.hasOutputProject()) {
-            ev["project"] = QFileInfo(cli.outputProjectFile()).absoluteFilePath();
-        }
-        ConsoleBatch::printJsonLine(ev);
-    }
-
-    // Write the previews after the project, because a preview error must not prevent the project save.
+    // Previews come before the save, so that the saved project holds what they read, but a preview error does not stop the save.
+    bool preview_failed = false;
     if (cli.hasRenderPreview()) {
         try {
-            if (cbatch->renderPreviews(cli.getRenderPreviewDirectory(), cli.getRenderPreviewSize()) > 0) {
-                return 1;
-            }
+            preview_failed = cbatch->renderPreviews(cli.getRenderPreviewDirectory(), cli.getRenderPreviewSize()) > 0;
         } catch (std::exception const& e) {
             std::cerr << e.what() << std::endl;
-            return 1;
+            preview_failed = true;
         }
+    }
+
+    if (cli.hasOutputProject() && !cbatch->saveProject(cli.outputProjectFile()) && json) {
+        printRunError(QStringLiteral("cannot write the project file"));
+        return 1;
+    }
+
+    if (json) {
+        if (preview_failed) {
+            printRunError(QStringLiteral("cannot write all previews"));
+        } else {
+            QJsonObject ev;
+            ev["event"] = QStringLiteral("run_end");
+            ev["status"] = QStringLiteral("ok");
+            ev["pages"] = cbatch->pageCount();
+            ev["page_errors"] = cbatch->pageErrorCount();
+            if (cli.hasOutputProject()) {
+                ev["project"] = QFileInfo(cli.outputProjectFile()).absoluteFilePath();
+            }
+            ConsoleBatch::printJsonLine(ev);
+        }
+    }
+
+    if (preview_failed) {
+        return 1;
     }
 }

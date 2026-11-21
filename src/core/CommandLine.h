@@ -194,6 +194,11 @@ public:
     {
         return m_options.value("content-snap");
     }
+    // Any of these options forces one DPI for all images.
+    bool hasDpi() const
+    {
+        return contains("dpi") || contains("dpi-x") || contains("dpi-y");
+    }
     bool hasContentRect() const
     {
         return contains("content-box") && !m_options["content-box"].isEmpty();

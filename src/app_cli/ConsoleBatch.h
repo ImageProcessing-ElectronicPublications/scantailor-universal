@@ -63,6 +63,7 @@ public:
     }
 
     static void printJsonLine(QJsonObject const& obj);
+    int renderPreviews(QString const& directory, int max_size);
 private:
     bool batch;
     bool debug;

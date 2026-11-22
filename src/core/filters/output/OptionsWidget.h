@@ -97,6 +97,8 @@ private slots:
 
     void fillingColorChanged(int idx);
 
+    void grayscaleFirstChanged(int idx);
+
     void despeckleOffSelected();
 
     void despeckleCautiousSelected();

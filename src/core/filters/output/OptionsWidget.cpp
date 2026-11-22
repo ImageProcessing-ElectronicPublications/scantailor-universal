@@ -72,6 +72,9 @@ OptionsWidget::OptionsWidget(
     thresholdMethodSelector->addItem(tr("EdgePlus"), T_EDGEPLUS);
     thresholdMethodSelector->addItem(tr("BlurDiv"), T_BLURDIV);
     thresholdMethodSelector->addItem(tr("EdgeDiv"), T_EDGEDIV);
+    grayscaleFirstSelector->addItem(tr("Off"), GRAYSCALE_FIRST_OFF);
+    grayscaleFirstSelector->addItem(tr("On"), GRAYSCALE_FIRST_ON);
+    grayscaleFirstSelector->addItem(tr("Auto"), GRAYSCALE_FIRST_AUTO);
 
     fillingColorSelector->addItem(tr("Background"), FILL_BACKGROUND);
     fillingColorSelector->addItem(tr("White"), FILL_WHITE);
@@ -128,6 +131,10 @@ OptionsWidget::OptionsWidget(
     connect(
         fillingColorSelector, SIGNAL(activated(int)),
         this, SLOT(fillingColorChanged(int))
+    );
+    connect(
+        grayscaleFirstSelector, SIGNAL(activated(int)),
+        this, SLOT(grayscaleFirstChanged(int))
     );
 
     despeckleSliderPanel->setVisible(false);
@@ -380,6 +387,16 @@ OptionsWidget::fillingColorChanged(int const idx)
 {
     ColorGrayscaleOptions opt(m_colorParams.colorGrayscaleOptions());
     opt.setFillingColor(static_cast<FillingColor>(fillingColorSelector->itemData(idx).toInt()));
+    m_colorParams.setColorGrayscaleOptions(opt);
+    m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
+    emit reloadRequested();
+}
+
+void
+OptionsWidget::grayscaleFirstChanged(int const idx)
+{
+    ColorGrayscaleOptions opt(m_colorParams.colorGrayscaleOptions());
+    opt.setGrayscaleFirst(static_cast<GrayscaleFirst>(grayscaleFirstSelector->itemData(idx).toInt()));
     m_colorParams.setColorGrayscaleOptions(opt);
     m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
     emit reloadRequested();
@@ -695,6 +712,7 @@ OptionsWidget::updateColorsDisplay()
         fillingColorLabel->setVisible(fill_options_visible);
         fillingColorSelector->setVisible(fill_options_visible);
         fillingColorSelector->setCurrentIndex(fillingColorSelector->findData(opt.fillingColor()));
+        grayscaleFirstSelector->setCurrentIndex(grayscaleFirstSelector->findData(opt.grayscaleFirst()));
     }
 
     modePanel->setVisible(m_lastTab != TAB_DEWARPING);

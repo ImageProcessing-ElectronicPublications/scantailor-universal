@@ -27,6 +27,8 @@ namespace output
 {
 
 enum FillingColor { FILL_BACKGROUND, FILL_WHITE, FILL_BLACK };
+// AUTO converts only the pages that GrayscaleDetector finds to be gray.
+enum GrayscaleFirst { GRAYSCALE_FIRST_OFF, GRAYSCALE_FIRST_ON, GRAYSCALE_FIRST_AUTO };
 
 class ColorGrayscaleOptions
 {
@@ -36,7 +38,8 @@ public:
         : m_whiteMargins(whiteMargins), m_normalizeIllumination(normalizeIllumination),
           m_autoLayerEnabled(autoLayer), m_pictureZonesLayerEnabled(pictureZonesLayer),
           m_foregroundLayerEnabled(foregroundLayer),
-          m_fillOffcut(false), m_fillMargins(false), m_fillingColor(FILL_BACKGROUND) {}
+          m_fillOffcut(false), m_fillMargins(false), m_fillingColor(FILL_BACKGROUND),
+          m_grayscaleFirst(GRAYSCALE_FIRST_OFF) {}
 
     ColorGrayscaleOptions(QDomElement const& el, bool mixed_mode);
 
@@ -126,6 +129,20 @@ public:
 
     static QString formatFillingColor(FillingColor color);
 
+    GrayscaleFirst grayscaleFirst() const
+    {
+        return m_grayscaleFirst;
+    }
+
+    void setGrayscaleFirst(GrayscaleFirst mode)
+    {
+        m_grayscaleFirst = mode;
+    }
+
+    static GrayscaleFirst parseGrayscaleFirst(QString const& str);
+
+    static QString formatGrayscaleFirst(GrayscaleFirst mode);
+
     bool operator==(ColorGrayscaleOptions const& other) const;
 
     bool operator!=(ColorGrayscaleOptions const& other) const;
@@ -138,6 +155,7 @@ private:
     bool m_fillOffcut;
     bool m_fillMargins;
     FillingColor m_fillingColor;
+    GrayscaleFirst m_grayscaleFirst;
 };
 
 } // namespace output

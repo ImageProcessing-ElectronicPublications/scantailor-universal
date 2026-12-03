@@ -101,6 +101,7 @@ int main(int argc, char** argv)
 {
     Q_INIT_RESOURCE(core_resources);
     QCoreApplication app(argc, argv);
+    ImageLoader::allowLargeImages();
 
 #ifdef _WIN32
     // Get rid of all references to Qt's installation directory.

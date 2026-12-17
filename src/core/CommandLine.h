@@ -182,6 +182,13 @@ public:
     bool hasDpi() const
     {
         return contains("dpi") || contains("dpi-x") || contains("dpi-y");
+    bool hasContentSnap() const
+    {
+        return contains("content-snap") && !m_options["content-snap"].isEmpty();
+    }
+    QString contentSnap() const
+    {
+        return m_options.value("content-snap");
     }
     bool hasContentRect() const
     {

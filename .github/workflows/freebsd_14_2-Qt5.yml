@@ -38,5 +38,5 @@ jobs:
             .build/build.sh -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_CXX_STANDARD=11 -DENABLE_TESTS=on -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF
 
             export QT_QPA_PLATFORM='offscreen'
-            echo '#### Testing
-            .build/test.sh'
+            echo '#### Testing'
+            .build/test.sh

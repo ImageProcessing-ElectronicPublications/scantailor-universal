@@ -1,11 +1,8 @@
 name: mac 14 Qt5
 
+# GitHub does not support the macos-14 runner now, and the mac 15 workflow builds for macOS already.
 on:
-  push:
-    branches:
-      - master
-      - CI
-  pull_request: {}
+  workflow_dispatch: {}
 
 jobs:
 

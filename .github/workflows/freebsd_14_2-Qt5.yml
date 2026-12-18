@@ -21,7 +21,7 @@ jobs:
           release: "14.2"
           usesh: true
           prepare: |
-            pkg install -y git cmake qt5-core qt5-widgets qt5-svg qt5-xml qt5-linguisttools qt5-opengl qt5-printsupport qt5-qmake qt5-buildtools tiff libjpeg-turbo png boost-all libcanberra openjpeg exiv2
+            pkg install -y git cmake pkgconf qt5-core qt5-widgets qt5-svg qt5-xml qt5-linguisttools qt5-opengl qt5-printsupport qt5-qmake qt5-buildtools tiff libjpeg-turbo png boost-all libcanberra openjpeg exiv2
 
           run: |
             echo '#### System information'

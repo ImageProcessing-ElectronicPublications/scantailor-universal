@@ -36,7 +36,7 @@ jobs:
             gcc --version
 
             sudo pkgin update
-            sudo pkgin -y -V install cmake MesaLib x11-links libepoxy qt5-qtbase qt5-qtsvg qt5-qttools tiff jpeg png boost libcanberra openjpeg exiv2
+            sudo pkgin -y -V install cmake MesaLib x11-links libepoxy qt5-qtbase qt5-qtsvg qt5-qttools pkgconf tiff libjpeg-turbo png boost-headers boost-libs libcanberra openjpeg exiv2
 
             echo '#### Building'
             export CMAKE_BUILD_PARALLEL_LEVEL=8

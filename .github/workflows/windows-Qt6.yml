@@ -1,4 +1,4 @@
-name: windows 2022 Qt6
+name: windows latest Qt6
 
 on:
   push:

@@ -1,4 +1,4 @@
-name: windows 2022 Qt5
+name: windows latest Qt5
 
 # The new MSVC of the windows-latest runner cannot compile the Qt 5.15.2 headers, and the Qt6 workflow builds for Windows already.
 on:

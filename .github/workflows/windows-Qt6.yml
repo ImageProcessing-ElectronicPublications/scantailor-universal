@@ -52,6 +52,8 @@ jobs:
       - name: Run autotests
         env:
           QT_QPA_PLATFORM: 'offscreen'
+          # The offscreen platform on Windows reads fonts only from this folder, and the skew test draws text.
+          QT_QPA_FONTDIR: 'C:\Windows\Fonts'
           CMAKE_BUILD_TYPE: Release
         run: .build\test.ps1 -ReleaseType "${{ env.CMAKE_BUILD_TYPE }}"
         shell: powershell

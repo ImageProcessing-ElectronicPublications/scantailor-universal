@@ -97,7 +97,7 @@ ENDIF()
 install(FILES "${LIBTIFF_DLL}"  DESTINATION .)
 # Install zlib
 FIND_FILE(ZLIB_DLL
-        NAMES zdll.dll zlib.dll zlib1.dll z.dll libzlib.dll
+        NAMES zdll.dll zlib.dll zlib1.dll z.dll libz.dll libzlib.dll
         PATHS ${CMAKE_PREFIX_PATH}
         PATH_SUFFIXES bin lib
         NO_DEFAULT_PATH)

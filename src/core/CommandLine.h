@@ -75,6 +75,10 @@ public:
     {
         return contains("verbose");
     }
+    bool isJsonProgress() const
+    {
+        return contains("json-progress");
+    }
     bool isError() const
     {
         return m_error;
@@ -144,7 +148,11 @@ public:
     }
     bool hasOutputProject() const
     {
-        return contains("output-project") && !m_options["output-project"].isEmpty();
+        return !m_outputProjectFile.isEmpty();
+    }
+    bool isProjectSaveRequested() const
+    {
+        return contains("save-project");
     }
     bool hasLayout() const
     {
@@ -161,6 +169,27 @@ public:
     bool hasEndFilterIdx() const
     {
         return contains("end-filter") && !m_options["end-filter"].isEmpty();
+    }
+    // The option without a value, or with an empty value, is an error that main() reports.
+    bool renderPreviewGiven() const
+    {
+        return contains("render-preview");
+    }
+    bool hasRenderPreview() const
+    {
+        return contains("render-preview") && !m_options["render-preview"].isEmpty();
+    }
+    QString getRenderPreviewDirectory() const
+    {
+        return m_options.value("render-preview");
+    }
+    bool hasRenderPreviewSize() const
+    {
+        return contains("render-preview-size");
+    }
+    int getRenderPreviewSize() const
+    {
+        return hasRenderPreviewSize() ? m_options.value("render-preview-size").toInt() : 1200;
     }
     bool hasOrientation() const
     {
@@ -293,6 +322,14 @@ public:
     bool hasPageDetectionTolerance() const
     {
         return contains("page-detection-tolerance") && !m_options["page-detection-tolerance"].isEmpty();
+    }
+    bool hasPages() const
+    {
+        return contains("pages");
+    }
+    QString pages() const
+    {
+        return m_options.value("pages");
     }
     bool hasDisableCheckOutput() const
     {

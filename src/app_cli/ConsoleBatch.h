@@ -22,6 +22,8 @@
 #define CONSOLEBATCH_H_
 
 #include <QString>
+#include <QJsonObject>
+#include <set>
 #include <vector>
 
 #include "IntrusivePtr.h"
@@ -30,6 +32,7 @@
 #include "OutputFileNameGenerator.h"
 #include "PageId.h"
 #include "PageInfo.h"
+#include "PageSequence.h"
 #include "PageView.h"
 #include "ProjectPages.h"
 #include "ImageFileInfo.h"
@@ -52,16 +55,31 @@ public:
     ConsoleBatch(QString const project_file);
 
     void process();
-    void saveProject(QString const project_file);
+    bool saveProject(QString const project_file);
+    int pageCount() const;
+    int pageErrorCount() const
+    {
+        return m_pageErrors;
+    }
+
+    static void printJsonLine(QJsonObject const& obj);
+    int renderPreviews(QString const& directory, int max_size);
 private:
     bool batch;
     bool debug;
+    int m_pageErrors;
     IntrusivePtr<FileNameDisambiguator> m_ptrDisambiguator;
     IntrusivePtr<ProjectPages> m_ptrPages;
     IntrusivePtr<StageSequence> m_ptrStages;
     OutputFileNameGenerator m_outFileNameGen;
     IntrusivePtr<ThumbnailPixmapCache> m_ptrThumbnailCache;
     std::unique_ptr<ProjectReader> m_ptrReader;
+    bool m_hasPageFilter;
+    std::set<PageId> m_filterPages;
+    std::set<ImageId> m_filterImages;
+
+    void parsePageFilter(QString const& value);
+    std::set<PageId> selectedPages(PageSequence const& pages) const;
 
     void setupFilter(int idx, std::set<PageId> allPages);
     void setupFixOrientation(std::set<PageId> allPages);
@@ -73,6 +91,9 @@ private:
     void setupOutput(std::set<PageId> allPages);
 
     void checkImageFiles() const;
+
+    QString stageName(int idx) const;
+    QJsonObject pageResult(int idx, PageId const& page_id) const;
 
     IntrusivePtr<LoadFileTask> createCompositeTask(
         PageInfo const& page,

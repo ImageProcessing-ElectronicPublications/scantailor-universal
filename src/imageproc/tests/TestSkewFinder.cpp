@@ -23,12 +23,13 @@
 #include <QPainter>
 #include <QTransform>
 #include <QColor>
-#include <QString>
+#include <QLineF>
+#include <QPen>
 #ifndef Q_MOC_RUN
 #include <boost/test/unit_test.hpp>
 #endif
 #include <math.h>
-#include <stdlib.h>
+#include <random>
 
 namespace imageproc
 {
@@ -47,8 +48,10 @@ BOOST_AUTO_TEST_CASE(test_positive_detection)
     QImage image(1000, 800, QImage::Format_ARGB32_Premultiplied);
     image.fill(0xffffffff);
     {
+        // Lines instead of text, because a headless system can have no fonts.
         QPainter painter(&image);
-        painter.setPen(QColor(0, 0, 0));
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        painter.setPen(QPen(QColor(0, 0, 0), 2));
         QTransform xform1;
         xform1.translate(-0.5 * image.width(), -0.5 * image.height());
         QTransform xform2;
@@ -57,16 +60,9 @@ BOOST_AUTO_TEST_CASE(test_positive_detection)
         xform3.translate(0.5 * image.width(), 0.5 * image.height());
         painter.setWorldTransform(xform1 * xform2 * xform3);
 
-        QString text;
-        for (int line = 0; line < 40; ++line) {
-            for (int i = 0; i < 100; ++i) {
-                text += '1';
-            }
-            text += '\n';
+        for (int y = -500; y <= 500; y += 14) {
+            painter.drawLine(QLineF(-700, y, 700, y));
         }
-        QTextOption opt;
-        opt.setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
-        painter.drawText(image.rect(), text, opt);
     }
 
     SkewFinder skew_finder;
@@ -80,10 +76,12 @@ BOOST_AUTO_TEST_CASE(test_negative_detection)
     QImage image(1000, 800, QImage::Format_Mono);
     image.fill(1);
 
+    // The C++ standard fixes the mt19937 sequence, but rand() differs per platform and failed this test on NetBSD.
+    std::mt19937 rng(12345);
     int const num_dots = image.width() * image.height() / 5;
     for (int i = 0; i < num_dots; ++i) {
-        int const x = rand() % image.width();
-        int const y = rand() % image.height();
+        int const x = static_cast<int>(rng() % static_cast<unsigned>(image.width()));
+        int const y = static_cast<int>(rng() % static_cast<unsigned>(image.height()));
         image.setPixel(x, y, 0);
     }
 

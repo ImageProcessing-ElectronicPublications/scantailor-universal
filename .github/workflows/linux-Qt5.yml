@@ -3,7 +3,7 @@ name: ubuntu 24.04 Qt5
 on:
   push:
     branches:
-      - main
+      - master
       - CI
   pull_request: {}
 

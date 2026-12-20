@@ -253,7 +253,7 @@ Task::process(TaskStatus const& status, FilterData const& data)
                                            ? cli.isDeskewPictures() : GlobalStaticSettings::m_deskewPictureEdges;
             if (use_picture_edges) {
                 PictureSkew const picture(
-                    findPictureSkew(data.grayImage(), data.xform(),
+                    findPictureSkew(next_data.grayImageBlackOnWhite(), data.xform(),
                                     bounded_image_area, Dpi(Dpm(data.origImage())))
                 );
                 if (picture.isReliable()) {

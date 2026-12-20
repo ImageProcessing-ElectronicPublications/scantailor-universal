@@ -38,6 +38,8 @@ public:
 
     void rememberFileContent(QString const& file_path);
 
+    void setOpenedContent(QByteArray const& content);
+
     QByteArray const& knownContent() const
     {
         return m_knownContent;

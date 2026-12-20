@@ -466,6 +466,7 @@ private:
     int m_projectFileBusy;
     int m_reloadFilterIdx;
     PageId m_reloadPage;
+    QByteArray m_openingProjectContent;
 
 #ifdef HAVE_CANBERRA
     CanberraSoundPlayer m_canberraPlayer;

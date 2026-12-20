@@ -85,6 +85,18 @@ ProjectFileWatcher::rememberFileContent(QString const& file_path)
     }
 }
 
+void
+ProjectFileWatcher::setOpenedContent(QByteArray const& content)
+{
+    if (m_filePath.isEmpty() || content == m_knownContent) {
+        return;
+    }
+    // Another program wrote the file after the GUI read it and before the watch started, so the check compares with the opened content.
+    m_knownContent = content;
+    m_fileEventSeen = true;
+    m_delay.start();
+}
+
 bool
 ProjectFileWatcher::isChangedOnDisk() const
 {

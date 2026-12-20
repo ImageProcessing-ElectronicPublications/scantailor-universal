@@ -2016,22 +2016,28 @@ MainWindow::openProject(QString const& project_file)
             this, tr("Error"),
             tr("Unable to open the project file.")
         );
+        m_reloadFilterIdx = -1;
+        m_reloadPage = PageId();
         resumeAutoSaveTimer();
         return;
     }
 
+    QByteArray const content(file.readAll());
+    file.close();
+
     QDomDocument doc;
-    if (!doc.setContent(&file)) {
+    if (!doc.setContent(content)) {
         QMessageBox::warning(
             this, tr("Error"),
             tr("The project file is broken.")
         );
+        m_reloadFilterIdx = -1;
+        m_reloadPage = PageId();
         resumeAutoSaveTimer();
         return;
     }
 
-    file.close();
-
+    m_openingProjectContent = content;
     ProjectOpeningContext* context = new ProjectOpeningContext(this, project_file, doc);
     connect(context, SIGNAL(done(ProjectOpeningContext*)), SLOT(projectOpened(ProjectOpeningContext*)));
     connect(context, SIGNAL(destroyed(QObject*)), SLOT(projectOpeningEnded()));
@@ -2057,6 +2063,8 @@ MainWindow::projectOpened(ProjectOpeningContext* context)
         context->projectReader()->outputDirectory(),
         context->projectFile(), context->projectReader()
     );
+    m_projectFileWatcher.setOpenedContent(m_openingProjectContent);
+    m_openingProjectContent.clear();
 
     setAutoSaveInputDir(context->projectReader()->inputDirectory());
     resumeAutoSaveTimer();
@@ -2715,6 +2723,8 @@ MainWindow::reloadProject()
             this, tr("Error"),
             tr("ScanTailor cannot read the changed project file, so the project in ScanTailor stays open.")
         );
+        // The same unreadable file must not ask again at each autosave, but a new write by the other program asks again.
+        m_projectFileWatcher.rememberFileContent(m_projectFile);
         resumeAutoSaveTimer();
         return;
     }

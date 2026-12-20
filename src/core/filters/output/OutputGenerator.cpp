@@ -250,13 +250,14 @@ QColor reserveBlackAndWhiteColor(QColor const& color)
 }
 
 // The "Background" choice keeps the color that each output path used before this option existed.
-QColor selectFillingColor(RenderParams const& render_params, QColor const& background)
+QColor selectFillingColor(RenderParams const& render_params, QColor const& background, bool const black_on_white)
 {
+    // A page with light content is processed inverted, so white and black change places before the final inversion.
     if (render_params.fillWhite()) {
-        return Qt::white;
+        return black_on_white ? Qt::white : Qt::black;
     }
     if (render_params.fillBlack()) {
-        return Qt::black;
+        return black_on_white ? Qt::black : Qt::white;
     }
     return background;
 }
@@ -656,7 +657,7 @@ OutputGenerator::processAsIs(
     DebugImages* const dbg) const
 {
     RenderParams const render_params(m_colorParams);
-    QColor bg_color(selectFillingColor(render_params, QColor()));
+    QColor bg_color(selectFillingColor(render_params, QColor(), m_blackOnWhite));
     if (!bg_color.isValid() && (render_params.fillMargins() || render_params.fillOffcut())) {
         bg_color = reserveBlackAndWhiteColor(estimateBackgroundColor(input));
     }
@@ -734,7 +735,7 @@ OutputGenerator::processWithoutDewarping(TaskStatus const& status, FilterData co
     RenderParams const render_params(m_colorParams);
     const bool suppress_smoothing = GlobalStaticSettings::m_disable_bw_smoothing &&
                                     (m_colorParams.colorMode() == ColorParams::BLACK_AND_WHITE);
-    QColor const fill_color(selectFillingColor(render_params, Qt::white));
+    QColor const fill_color(selectFillingColor(render_params, Qt::white, m_blackOnWhite));
 
     // The whole image minus the part cut off by the split line.
     QRect const big_margins_rect(
@@ -1609,7 +1610,7 @@ OutputGenerator::processWithDewarping(TaskStatus const& status, FilterData const
 
     warped_gray_output = GrayImage(); // Save memory.
 
-    QColor bg_color(selectFillingColor(render_params, Qt::white));
+    QColor bg_color(selectFillingColor(render_params, Qt::white, m_blackOnWhite));
     if (!render_params.whiteMargins() && !render_params.fillWhite() && !render_params.fillBlack()) {
         if (render_params.fillMargins() || render_params.fillOffcut()) {
             bg_color = reserveBlackAndWhiteColor(estimateBackgroundColor(input));

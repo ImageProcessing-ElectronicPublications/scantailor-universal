@@ -254,7 +254,7 @@ jobs:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           submodules: recursive
       - name: Install packages
-        run: brew install jpeg libpng boost libcanberra openjpeg exiv2 mupdf qt@6
+        run: brew install jpeg libpng boost libcanberra openjpeg exiv2 mupdf mujs gumbo-parser jbig2dec harfbuzz freetype qt@6
       - name: Build
         env:
           CMAKE_BUILD_PARALLEL_LEVEL: 8

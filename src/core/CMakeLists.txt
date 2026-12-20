@@ -50,6 +50,7 @@ SET(
         CommandLine.cpp CommandLine.h
         PageSelectionAccessor.cpp PageSelectionAccessor.h
         PageSelectionProvider.h
+        OpenMpWaitPolicy.h
         ContentSpanFinder.cpp ContentSpanFinder.h
         PhysicalTransformation.cpp PhysicalTransformation.h
         ImageTransformation.cpp ImageTransformation.h

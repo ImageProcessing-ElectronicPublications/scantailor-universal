@@ -43,9 +43,11 @@
 #include <string.h>
 
 #include "CommandLine.h"
+#include "OpenMpWaitPolicy.h"
 
 int main(int argc, char** argv)
 {
+    openmp_wait_policy::usePassiveWait(argv);
 
     Application app(argc, argv);
     ImageLoader::allowLargeImages();

@@ -19,6 +19,7 @@ SET(
         ReduceThreshold.cpp ReduceThreshold.h
         Shear.cpp Shear.h
         SkewFinder.cpp SkewFinder.h
+        PictureSkewFinder.cpp PictureSkewFinder.h
         OrthogonalRotation.cpp OrthogonalRotation.h
         Scale.cpp Scale.h
         Transform.cpp Transform.h
@@ -27,6 +28,7 @@ SET(
         Binarize.cpp Binarize.h
         PolygonUtils.cpp PolygonUtils.h
         PolygonRasterizer.cpp PolygonRasterizer.h
+        SmoothFill.cpp SmoothFill.h
         HoughLineDetector.cpp HoughLineDetector.h
         GaussBlur.cpp GaussBlur.h
         Sobel.h

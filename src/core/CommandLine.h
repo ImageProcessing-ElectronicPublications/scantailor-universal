@@ -71,6 +71,14 @@ public:
     {
         return m_gui;
     }
+    bool hasDeskewPictures() const
+    {
+        return contains("deskew-pictures");
+    }
+    bool isDeskewPictures() const
+    {
+        return m_deskewPictures;
+    }
     bool isVerbose() const
     {
         return contains("verbose");
@@ -581,6 +589,7 @@ private:
     int m_startFilterIdx;
     int m_endFilterIdx;
     output::DewarpingMode m_dewarpingMode;
+    bool m_deskewPictures = false;
     int m_outputRotation = 0;
     output::DespeckleLevel m_despeckleLevel;
     output::DepthPerception m_depthPerception;
@@ -623,6 +632,7 @@ private:
     int fetchStartFilterIdx();
     int fetchEndFilterIdx();
     output::DewarpingMode fetchDewarpingMode();
+    bool fetchDeskewPictures();
     int fetchOutputRotation();
     output::DespeckleLevel fetchDespeckleLevel();
     output::DepthPerception fetchDepthPerception();

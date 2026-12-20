@@ -1,4 +1,4 @@
-name: netbsd 11.1 Qt5
+name: netbsd 11.0 Qt5
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
 
 jobs:
 
-  netbsd_11_1-Qt5:
+  netbsd_11_0-Qt5:
     runs-on: ubuntu-latest
     # On some runners the NetBSD VM does not start, and the action then waits until the 6-hour limit of GitHub.
     timeout-minutes: 40
@@ -22,7 +22,7 @@ jobs:
         uses: cross-platform-actions/action@v1.8.0
         with:
           operating_system: netbsd
-          version: '11.1'
+          version: '11.0'
           run: |
             set -x
             echo '#### System information'

@@ -11,6 +11,8 @@ jobs:
 
   freebsd_14_2-Qt5:
     runs-on: ubuntu-latest
+    # A VM that does not start must not hold the job until the 6-hour limit of GitHub.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:

@@ -36,6 +36,7 @@
 #endif
 
 #include "Utils.h"
+#include "WorkerThreadPool.h"
 #include "ProjectPages.h"
 #include "PageSelectionAccessor.h"
 #include "StageSequence.h"
@@ -86,7 +87,6 @@
 #include "filters/output/CacheDrivenTask.h"
 
 #include <QMap>
-#include <QThread>
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
@@ -454,16 +454,18 @@ threadCount(CommandLine const& cli)
     if (!cli.hasThreads()) {
         return 1;
     }
+    // The GUI thread pool has the same limit, because each page needs much memory.
+    int const max_threads = WorkerThreadPool::maxThreadCount();
     QString const value = cli.threads();
     if (value == QLatin1String("auto")) {
-        return std::max(1, QThread::idealThreadCount());
+        return max_threads;
     }
     bool ok = false;
     int const threads = value.toInt(&ok);
     if (!ok || threads < 1) {
         throw std::runtime_error("Error: --threads needs a number of 1 or more, or auto.");
     }
-    return threads;
+    return std::min(threads, max_threads);
 }
 
 // process the image vector **images** and save output to **output_dir**

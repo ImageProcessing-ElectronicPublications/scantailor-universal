@@ -507,7 +507,8 @@ CommandLine::printHelp()
     std::cout << "\t--end-filter=<1...6>\t\t\t-- default: 6" << std::endl;
     std::cout << "\t--output-project=, -o=<project_name>" << std::endl;
     std::cout << "\t--threads=, -j=<n|auto>\t\t\t-- process n pages at the same time; auto: one page for each processor core;" << std::endl;
-    std::cout << "\t\t\t\t\t\t   each page then uses one thread, and each page needs its own memory. default: 1" << std::endl;
+    std::cout << "\t\t\t\t\t\t   each page then uses one thread, and each page needs its own memory;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   at most one page for each core, and two pages on 32-bit builds. default: 1" << std::endl;
     std::cout << "\t--pages=<file>[:L|R]|[#]<index>[-<index>][;...]" << std::endl;
     std::cout << "\t\t\t\t\t\t-- process only these pages; other pages keep their page settings and output files" << std::endl;
     std::cout << "\t\t\t\t\t\t   <file>: image name, or path (relative to the project) when names repeat;" << std::endl;

@@ -33,7 +33,7 @@ namespace output
 
 Params::Params()
     :  RegenParams(), m_dpi(CommandLine::get().getDefaultOutputDpi()),
-       m_blackOnWhite(true), m_blackOnWhiteSetManually(false)
+       m_blackOnWhite(true), m_blackOnWhiteSetManually(false), m_outputRotation(0)
 {
     QSettings s;
     m_despeckleLevel = (DespeckleLevel) s.value(_key_output_despeckling_default_lvl, _key_output_despeckling_default_lvl_def).toUInt();
@@ -47,20 +47,13 @@ Params::Params(QDomElement const& el)
         m_dewarpingMode(el.attribute("dewarpingMode")),
         m_despeckleLevel(despeckleLevelFromString(el.attribute("despeckleLevel"))),
         m_blackOnWhite(el.attribute("blackOnWhite", "1") == "1"),
-        m_blackOnWhiteSetManually(el.attribute("blackOnWhiteSetManually") == "1")
+        m_blackOnWhiteSetManually(el.attribute("blackOnWhiteSetManually") == "1"),
+        m_outputRotation(normalizeOutputRotation(el.attribute("outputRotation").toInt()))
 //        m_TiffCompression(el.attribute("tiff-compression"))
 
 {
-    QDomElement const cp(el.namedItem("color-params").toElement());
-    m_colorParams.setColorMode(parseColorMode(cp.attribute("colorMode")));
-    m_colorParams.setColorGrayscaleOptions(
-        ColorGrayscaleOptions(
-            cp.namedItem("color-or-grayscale").toElement(), m_colorParams.colorMode() == ColorParams::MIXED
-        )
-    );
-    m_colorParams.setBlackWhiteOptions(
-        BlackWhiteOptions(cp.namedItem("bw").toElement())
-    );
+    // ColorParams reads the options of the other color mode too, so that a mode change keeps them.
+    m_colorParams = ColorParams(el.namedItem("color-params").toElement());
 }
 
 QDomElement
@@ -80,60 +73,24 @@ Params::toXml(QDomDocument& doc, QString const& name) const
     if (m_blackOnWhiteSetManually) {
         el.setAttribute("blackOnWhiteSetManually", "1");
     }
+    // Write the attribute only when it is not 0, so that normal projects stay the same.
+    if (m_outputRotation != 0) {
+        el.setAttribute("outputRotation", m_outputRotation);
+    }
 //    el.setAttribute("tiff-compression", m_TiffCompression);
     el.appendChild(marshaller.dpi(m_dpi, "dpi"));
 
-    QDomElement cp(doc.createElement("color-params"));
-    cp.setAttribute(
-        "colorMode",
-        formatColorMode(m_colorParams.colorMode())
-    );
-
-    cp.appendChild(
-        m_colorParams.colorGrayscaleOptions().toXml(
-            doc, "color-or-grayscale"
-        )
-    );
-    cp.appendChild(m_colorParams.blackWhiteOptions().toXml(doc, "bw"));
-
-    el.appendChild(cp);
+    el.appendChild(m_colorParams.toXml(doc, "color-params"));
 
     return el;
 }
 
-ColorParams::ColorMode
-Params::parseColorMode(QString const& str)
+int
+Params::normalizeOutputRotation(int const degrees)
 {
-    if (str == "bw") {
-        return ColorParams::BLACK_AND_WHITE;
-    } else if (str == "bitonal") {
-        // Backwards compatibility.
-        return ColorParams::BLACK_AND_WHITE;
-    } else if (str == "colorOrGray") {
-        return ColorParams::COLOR_GRAYSCALE;
-    } else if (str == "mixed") {
-        return ColorParams::MIXED;
-    } else {
-        return ColorParams::DefaultColorMode();
-    }
-}
-
-QString
-Params::formatColorMode(ColorParams::ColorMode const mode)
-{
-    char const* str = "";
-    switch (mode) {
-    case ColorParams::BLACK_AND_WHITE:
-        str = "bw";
-        break;
-    case ColorParams::COLOR_GRAYSCALE:
-        str = "colorOrGray";
-        break;
-    case ColorParams::MIXED:
-        str = "mixed";
-        break;
-    }
-    return QLatin1String(str);
+    // Only quarter turns keep the pixels exact, so any other value counts as no rotation.
+    int const d = ((degrees % 360) + 360) % 360;
+    return (d % 90 == 0) ? d : 0;
 }
 
 void
@@ -148,8 +105,7 @@ Params::setColorParams(ColorParams const& params, ColorParamsApplyFilter const& 
             // it's time to apply defaults
             //TRUF m_pictureShape = (PictureShape) QSettings().value("picture_zones_layer/default", output::FREE_SHAPE).toUInt();
         }
-        m_colorParams.setColorMode(params.colorMode());
-        m_colorParams.setColorGrayscaleOptions(params.colorGrayscaleOptions());
+        m_colorParams.copyModeAndOptions(params);
     }
     break;
 

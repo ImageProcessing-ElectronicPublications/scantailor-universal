@@ -145,6 +145,8 @@ public:
      */
     QRect outputContentRect() const;
 private:
+    // True when the output keeps the color space of the original image, because its ICC profile goes into the output file.
+    bool keepsIccColorSpace(FilterData const& input) const;
 
     QImage processImpl(
         TaskStatus const& status, FilterData const& input,
@@ -278,6 +280,12 @@ private:
     static QSize calcLocalWindowSize(Dpi const& dpi);
 
     static unsigned char calcDominantBackgroundGrayLevel(QImage const& img);
+
+    static unsigned char calcDominantLevel(int const* hist);
+
+    static QColor calcDominantBackgroundColor(QImage const& img, QPolygonF const& crop_area);
+
+    QColor estimateBackgroundColor(FilterData const& input) const;
 
     static QImage normalizeIllumination(QImage const& gray_input, DebugImages* dbg);
 

@@ -59,7 +59,8 @@ OptionsWidget::OptionsWidget(
         m_pageSelectionAccessor(page_selection_accessor),
         m_despeckleLevel(DESPECKLE_NORMAL),
         m_lastTab(TAB_OUTPUT),
-        m_ignoreThresholdChanges(0)
+        m_ignoreThresholdChanges(0),
+        m_outputRotation(0)
 {
     setupUi(this);
 
@@ -72,6 +73,13 @@ OptionsWidget::OptionsWidget(
     thresholdMethodSelector->addItem(tr("EdgePlus"), T_EDGEPLUS);
     thresholdMethodSelector->addItem(tr("BlurDiv"), T_BLURDIV);
     thresholdMethodSelector->addItem(tr("EdgeDiv"), T_EDGEDIV);
+    grayscaleFirstSelector->addItem(tr("Off"), GRAYSCALE_FIRST_OFF);
+    grayscaleFirstSelector->addItem(tr("On"), GRAYSCALE_FIRST_ON);
+    grayscaleFirstSelector->addItem(tr("Auto"), GRAYSCALE_FIRST_AUTO);
+
+    fillingColorSelector->addItem(tr("Background"), FILL_BACKGROUND);
+    fillingColorSelector->addItem(tr("White"), FILL_WHITE);
+    fillingColorSelector->addItem(tr("Black"), FILL_BLACK);
 
     setDespeckleLevel(DESPECKLE_NORMAL);
 
@@ -112,6 +120,22 @@ OptionsWidget::OptionsWidget(
     connect(
         blackOnWhiteCB, SIGNAL(clicked(bool)),
         this, SLOT(blackOnWhiteToggled(bool))
+    );
+    connect(
+        fillOffcutCB, SIGNAL(clicked(bool)),
+        this, SLOT(fillOffcutToggled(bool))
+    );
+    connect(
+        fillMarginsCB, SIGNAL(clicked(bool)),
+        this, SLOT(fillMarginsToggled(bool))
+    );
+    connect(
+        fillingColorSelector, SIGNAL(activated(int)),
+        this, SLOT(fillingColorChanged(int))
+    );
+    connect(
+        grayscaleFirstSelector, SIGNAL(activated(int)),
+        this, SLOT(grayscaleFirstChanged(int))
     );
 
     despeckleSliderPanel->setVisible(false);
@@ -155,6 +179,11 @@ OptionsWidget::OptionsWidget(
         thresholdCoef, SIGNAL(valueChanged(double)),
         this, SLOT(thresholdCoefChanged(double))
     );
+
+    connect(outputRotateLeftBtn, SIGNAL(clicked()), this, SLOT(outputRotateLeft()));
+    connect(outputRotateRightBtn, SIGNAL(clicked()), this, SLOT(outputRotateRight()));
+    connect(outputRotationResetBtn, SIGNAL(clicked()), this, SLOT(outputRotationReset()));
+    updateOutputRotationDisplay();
 
     addAction(actionactionDespeckleOff);
     addAction(actionactionDespeckleNormal);
@@ -211,6 +240,8 @@ OptionsWidget::preUpdateUI(PageId const& page_id)
     m_depthPerception = params.depthPerception();
     setDespeckleLevel(params.despeckleLevel());
     blackOnWhiteCB->setChecked(params.isBlackOnWhite());
+    m_outputRotation = params.outputRotation();
+    updateOutputRotationDisplay();
     updateDpiDisplay();
     updateColorsDisplay();
     updateLayersDisplay();
@@ -257,18 +288,17 @@ void
 OptionsWidget::changeColorMode(ColorParams::ColorMode const mode)
 {
     setModeValue(mode);
+    // The color parameters keep the last options of each mode, so the layer choices come back with the mode.
     m_colorParams.setColorMode((ColorParams::ColorMode)mode);
-
-    ColorGrayscaleOptions opt = m_colorParams.colorGrayscaleOptions();
-    if (opt.foregroundLayerEnabled()) {
+    if (mode == ColorParams::MIXED) {
+        // A page that leaves Mixed mode loses its automatic picture zones, so these two layers must start again from off.
+        ColorGrayscaleOptions opt(m_colorParams.colorGrayscaleOptions());
+        opt.setPictureZonesLayerEnabled(false);
         opt.setForegroundLayerEnabled(false);
         m_colorParams.setColorGrayscaleOptions(opt);
     }
 
     m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
-    autoLayerCB->setChecked(true);
-    pictureZonesLayerCB->setChecked(false);
-    foregroundLayerCB->setChecked(false);
     updateColorsDisplay();
     updateLayersDisplay();
     emit reloadRequested();
@@ -316,6 +346,8 @@ OptionsWidget::whiteMarginsToggled(bool const checked)
     m_colorParams.setColorGrayscaleOptions(opt);
     m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
     equalizeIlluminationCB->setEnabled(checked);
+    fillOffcutCB->setEnabled(!checked);
+    fillMarginsCB->setEnabled(!checked);
     emit reloadRequested();
 }
 
@@ -333,6 +365,46 @@ OptionsWidget::equalizeIlluminationToggled(bool const checked)
 {
     ColorGrayscaleOptions opt(m_colorParams.colorGrayscaleOptions());
     opt.setNormalizeIllumination(checked);
+    m_colorParams.setColorGrayscaleOptions(opt);
+    m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
+    emit reloadRequested();
+}
+
+void
+OptionsWidget::fillOffcutToggled(bool const checked)
+{
+    ColorGrayscaleOptions opt(m_colorParams.colorGrayscaleOptions());
+    opt.setFillOffcut(checked);
+    m_colorParams.setColorGrayscaleOptions(opt);
+    m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
+    emit reloadRequested();
+}
+
+void
+OptionsWidget::fillMarginsToggled(bool const checked)
+{
+    ColorGrayscaleOptions opt(m_colorParams.colorGrayscaleOptions());
+    opt.setFillMargins(checked);
+    m_colorParams.setColorGrayscaleOptions(opt);
+    m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
+    emit reloadRequested();
+}
+
+void
+OptionsWidget::fillingColorChanged(int const idx)
+{
+    ColorGrayscaleOptions opt(m_colorParams.colorGrayscaleOptions());
+    opt.setFillingColor(static_cast<FillingColor>(fillingColorSelector->itemData(idx).toInt()));
+    m_colorParams.setColorGrayscaleOptions(opt);
+    m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
+    emit reloadRequested();
+}
+
+void
+OptionsWidget::grayscaleFirstChanged(int const idx)
+{
+    ColorGrayscaleOptions opt(m_colorParams.colorGrayscaleOptions());
+    opt.setGrayscaleFirst(static_cast<GrayscaleFirst>(grayscaleFirstSelector->itemData(idx).toInt()));
     m_colorParams.setColorGrayscaleOptions(opt);
     m_ptrSettings->setColorParams(m_pageId, m_colorParams, ColorParamsApplyFilter::CopyMode);
     emit reloadRequested();
@@ -636,6 +708,19 @@ OptionsWidget::updateColorsDisplay()
         whiteMarginsCB->setEnabled(m_currentMode != ColorParams::MIXED); // Mixed must have margins
         equalizeIlluminationCB->setChecked(opt.normalizeIllumination());
         equalizeIlluminationCB->setEnabled(opt.whiteMargins());
+        fillOffcutCB->setChecked(opt.fillOffcut());
+        // White margins already fill the offcut, so the option has no effect there.
+        fillOffcutCB->setEnabled(!opt.whiteMargins());
+        fillMarginsCB->setChecked(opt.fillMargins());
+        fillMarginsCB->setEnabled(!opt.whiteMargins());
+        // Mixed mode keeps the old white margins, so the panel hides the fill options there.
+        bool const fill_options_visible = m_currentMode != ColorParams::MIXED;
+        fillOffcutCB->setVisible(fill_options_visible);
+        fillMarginsCB->setVisible(fill_options_visible);
+        fillingColorLabel->setVisible(fill_options_visible);
+        fillingColorSelector->setVisible(fill_options_visible);
+        fillingColorSelector->setCurrentIndex(fillingColorSelector->findData(opt.fillingColor()));
+        grayscaleFirstSelector->setCurrentIndex(grayscaleFirstSelector->findData(opt.grayscaleFirst()));
     }
 
     modePanel->setVisible(m_lastTab != TAB_DEWARPING);
@@ -1252,4 +1337,69 @@ void output::OptionsWidget::deleteZoneFromPagesDlgRequest(void* z)
     );
 
     dialog->show();
+}
+
+void
+output::OptionsWidget::outputRotateLeft()
+{
+    setOutputRotation(m_outputRotation + 270);
+}
+
+void
+output::OptionsWidget::outputRotateRight()
+{
+    setOutputRotation(m_outputRotation + 90);
+}
+
+void
+output::OptionsWidget::outputRotationReset()
+{
+    setOutputRotation(0);
+}
+
+void
+output::OptionsWidget::setOutputRotation(int const degrees)
+{
+    int const rotation = Params::normalizeOutputRotation(degrees);
+    if (rotation == m_outputRotation) {
+        return;
+    }
+
+    m_outputRotation = rotation;
+    m_ptrSettings->setOutputRotation(m_pageId, rotation);
+    updateOutputRotationDisplay();
+    emit invalidateThumbnail(m_pageId);
+    emit reloadRequested();
+}
+
+void
+output::OptionsWidget::updateOutputRotationDisplay()
+{
+    outputRotationValue->setText(QString::number(m_outputRotation) + QChar(0x00B0));
+    outputRotationResetBtn->setEnabled(m_outputRotation != 0);
+}
+
+void
+output::OptionsWidget::on_outputRotationApplyButton_linkActivated(const QString&)
+{
+    ApplyToDialog* dialog = new ApplyToDialog(this, m_pageId, m_pageSelectionAccessor);
+    dialog->setWindowTitle(tr("Apply Output Rotation"));
+    connect(
+        dialog, &ApplyToDialog::accepted,
+    this, [ = ]() {
+        std::vector<PageId> vec = dialog->getPageRangeSelectorWidget().result();
+        std::set<PageId> pages(vec.begin(), vec.end());
+        applyOutputRotationConfirmed(pages);
+    }
+    );
+    dialog->show();
+}
+
+void
+output::OptionsWidget::applyOutputRotationConfirmed(std::set<PageId> const& pages)
+{
+    for (PageId const& page_id : pages) {
+        m_ptrSettings->setOutputRotation(page_id, m_outputRotation);
+    }
+    emit invalidateAllThumbnails();
 }

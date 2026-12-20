@@ -15,6 +15,11 @@ on:
 permissions:
   contents: read
 
+# Two runs for the same tag could each create a draft release, so they run one after the other.
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+
 env:
   RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
 
@@ -27,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - name: Compare the tag with version.h
         id: v
         run: |
@@ -52,15 +57,18 @@ jobs:
         shell: powershell
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           submodules: recursive
       - name: Cache vcpkg binaries
         uses: actions/cache@v4
         with:
           path: C:\vcpkg-bincache
           # windows-Qt6.yml uses the same key, so that a tag build can use the cache of the master builds.
-          key: vcpkg-bin-${{ runner.os }}-${{ hashFiles('.build/st-vcpkg-triplets/**') }}-v1
-          restore-keys: vcpkg-bin-${{ runner.os }}-
+          # Each run saves a new cache, because vcpkg on the runner changes and an old exact key is never written again.
+          key: vcpkg-bin-${{ runner.os }}-${{ hashFiles('.build/st-vcpkg-triplets/**') }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-bin-${{ runner.os }}-${{ hashFiles('.build/st-vcpkg-triplets/**') }}-
+            vcpkg-bin-${{ runner.os }}-
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
         with:
@@ -118,7 +126,7 @@ jobs:
               Where-Object { $_.FullName -notmatch '\\CMakeFiles\\' } |
               ForEach-Object { Copy-Item $_.FullName $out -Force }
           Get-ChildItem -Path build -Recurse -Filter *.qm | ForEach-Object { Copy-Item $_.FullName $out -Force }
-          $windeployqt = Join-Path $env:QT_ROOT_DIR "bin\windeployqt.exe"  # set by install-qt-action
+          $windeployqt = Join-Path $env:QT_ROOT_DIR "bin\windeployqt.exe"
           Get-ChildItem $out -Filter *.exe | ForEach-Object {
               & $windeployqt --release --no-compiler-runtime --dir $out $_.FullName
               if ($LastExitCode -ne 0) { throw "windeployqt failed for $($_.Name)" }
@@ -207,7 +215,7 @@ jobs:
           sudo apt-get install -y qt6-base-dev libqt6svg6-dev qt6-tools-dev libtiff5-dev libjpeg-dev libpng-dev libboost-all-dev libcanberra-dev libopenjp2-7-dev libexiv2-dev lintian
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           submodules: recursive
       - name: Build
         env:
@@ -242,7 +250,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           submodules: recursive
       - name: Install packages
         run: brew install jpeg libpng boost libcanberra openjpeg exiv2 qt@6

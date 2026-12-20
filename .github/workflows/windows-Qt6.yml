@@ -34,8 +34,11 @@ jobs:
         with:
           path: C:\vcpkg-bincache
           # release.yml uses the same key, so that a tag build can use the cache of the master builds.
-          key: vcpkg-bin-${{ runner.os }}-${{ hashFiles('.build/st-vcpkg-triplets/**') }}-v1
-          restore-keys: vcpkg-bin-${{ runner.os }}-
+          # Each run saves a new cache, because vcpkg on the runner changes and an old exact key is never written again.
+          key: vcpkg-bin-${{ runner.os }}-${{ hashFiles('.build/st-vcpkg-triplets/**') }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-bin-${{ runner.os }}-${{ hashFiles('.build/st-vcpkg-triplets/**') }}-
+            vcpkg-bin-${{ runner.os }}-
       - name: build deps
         env:
           VCPKG_BUILD_TYPE: Release

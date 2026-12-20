@@ -212,7 +212,7 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y qt6-base-dev libqt6svg6-dev qt6-tools-dev libtiff5-dev libjpeg-dev libpng-dev libboost-all-dev libcanberra-dev libopenjp2-7-dev libexiv2-dev lintian
+          sudo apt-get install -y qt6-base-dev libqt6svg6-dev qt6-tools-dev libtiff5-dev libjpeg-dev libpng-dev libboost-all-dev libcanberra-dev libopenjp2-7-dev libexiv2-dev libmupdf-dev libharfbuzz-dev libjbig2dec0-dev libmujs-dev libgumbo-dev lintian
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
@@ -237,6 +237,7 @@ jobs:
         run: |
           sudo apt-get install -y ./packages/*.deb
           scantailor-universal-cli --help > /dev/null
+          .build/pdf-smoke.sh scantailor-universal-cli
       - uses: actions/upload-artifact@v4
         with:
           name: packages-linux
@@ -253,7 +254,7 @@ jobs:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           submodules: recursive
       - name: Install packages
-        run: brew install jpeg libpng boost libcanberra openjpeg exiv2 qt@6
+        run: brew install jpeg libpng boost libcanberra openjpeg exiv2 mupdf qt@6
       - name: Build
         env:
           CMAKE_BUILD_PARALLEL_LEVEL: 8
@@ -278,6 +279,9 @@ jobs:
           # Apple Silicon starts only signed code, and macdeployqt changes the files, so sign the bundle again without an identity.
           codesign --force --deep --sign - "$stage/ScanTailor Universal.app"
           "$stage/ScanTailor Universal.app/Contents/MacOS/scantailor-universal-cli" --help > /dev/null
+          # A library path to Homebrew works only on the build machine, so the bundle must have its own copies.
+          if otool -L "$stage/ScanTailor Universal.app/Contents/MacOS/"* | grep -E '/opt/homebrew|/usr/local/(opt|Cellar)'; then exit 1; fi
+          .build/pdf-smoke.sh "$stage/ScanTailor Universal.app/Contents/MacOS/scantailor-universal-cli"
           ln -s /Applications "$stage/Applications"
           mkdir -p packages
           hdiutil create -volname "ScanTailor Universal $PKG_VERSION" -srcfolder "$stage" -ov -format UDZO "packages/scantailor-universal-$PKG_VERSION-macos-arm64.dmg"

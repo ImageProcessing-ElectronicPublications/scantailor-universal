@@ -1,4 +1,4 @@
-name: netbsd 10.0 Qt5
+name: netbsd 11.0 Qt5
 
 on:
   push:
@@ -9,20 +9,20 @@ on:
 
 jobs:
 
-  netbsd_10_0-Qt5:
+  netbsd_11_0-Qt5:
     runs-on: ubuntu-latest
-    # Doesn't use clang, has gcc:
-    # c++ (nb3 20231008) 10.5.0
-    # Copyright (C) 2020 Free Software Foundation, Inc.
+    # On some runners the NetBSD VM does not start, and the action then waits until the 6-hour limit of GitHub.
+    timeout-minutes: 40
+    # Doesn't use clang, has gcc.
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Run in NetBSD
-        uses: cross-platform-actions/action@v0.29.0
+        uses: cross-platform-actions/action@v1.8.0
         with:
           operating_system: netbsd
-          version: '10.0'
+          version: '11.0'
           run: |
             set -x
             echo '#### System information'

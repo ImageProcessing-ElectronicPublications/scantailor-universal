@@ -126,8 +126,9 @@ ColorParams::toXml(QDomDocument& doc, QString const& name) const
     QDomElement el(doc.createElement(name));
     el.setAttribute("colorMode", formatColorMode(m_colorMode));
     QDomElement options_el(m_colorGrayscaleOptions.toXml(doc, "color-or-grayscale"));
-    if (m_colorMode == BLACK_AND_WHITE && m_optionsMode == MIXED) {
-        options_el.setAttribute("mode", "mixed");
+    // A B/W page always names the owner of its options, because a missing mode marks a project of an older version.
+    if (m_colorMode == BLACK_AND_WHITE) {
+        options_el.setAttribute("mode", formatColorMode(m_optionsMode));
     }
     el.appendChild(options_el);
     if (m_hasOtherOptions) {

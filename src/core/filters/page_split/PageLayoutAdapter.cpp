@@ -21,7 +21,9 @@
 #include "Params.h"
 #include "Dependencies.h"
 #include "LegacySupport.h"
+#include <QTransform>
 #include <algorithm>
+#include <cmath>
 
 namespace page_split
 {
@@ -136,8 +138,27 @@ PageLayoutAdapter::correctPageLayoutType(PageLayout* layout)
 PageLayout
 PageLayoutAdapter::adaptPageLayout(PageLayout const& layout, QRectF const& outline)
 {
-    if (layout.uncutOutline().boundingRect() == outline) {
+    QRectF const old_rect(layout.uncutOutline().boundingRect());
+    if (old_rect == outline) {
         return layout;
+    }
+
+    // A rescan at another resolution has the same proportions and a much different size, so its cut must scale with the page.
+    if (old_rect.width() > 0 && old_rect.height() > 0) {
+        qreal const scale_x = outline.width() / old_rect.width();
+        qreal const scale_y = outline.height() / old_rect.height();
+        bool const same_proportions = std::fabs(scale_x / scale_y - 1.0) < 0.02;
+        bool const other_resolution = scale_x < 0.8 || scale_x > 1.25;
+        if (same_proportions && other_resolution) {
+            QTransform xform;
+            xform.translate(outline.left(), outline.top());
+            xform.scale(scale_x, scale_y);
+            xform.translate(-old_rect.left(), -old_rect.top());
+            PageLayout scaled(layout.transformed(xform));
+            scaled.setUncutOutline(outline);
+            correctPageLayoutType(&scaled);
+            return scaled;
+        }
     }
 
     PageLayout new_layout(outline);

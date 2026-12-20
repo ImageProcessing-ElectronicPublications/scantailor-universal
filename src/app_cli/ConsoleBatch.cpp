@@ -1242,6 +1242,9 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
                 cgo.setFillMargins(true);
             }
             if (cli.hasFillingColor()) {
+                if (!cli.isFillingColorValid()) {
+                    throw std::runtime_error("--filling-color must be background, white or black.");
+                }
                 cgo.setFillingColor(cli.getFillingColor());
             }
             colorParams.setColorGrayscaleOptions(cgo);

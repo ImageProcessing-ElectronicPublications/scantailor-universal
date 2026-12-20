@@ -284,6 +284,11 @@ public:
     {
         return contains("filling-color") && !m_options["filling-color"].isEmpty();
     }
+    bool isFillingColorValid() const
+    {
+        QString const value = m_options["filling-color"].toLower();
+        return value == "background" || value == "white" || value == "black";
+    }
     output::FillingColor getFillingColor() const
     {
         return output::ColorGrayscaleOptions::parseFillingColor(m_options["filling-color"].toLower());

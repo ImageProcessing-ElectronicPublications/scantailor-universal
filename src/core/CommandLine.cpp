@@ -143,6 +143,7 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "tiff-force-grayscale";
     opts << "tiff-force-keep-color-space";
     opts << "pages";
+    opts << "threads";
 
     QMap<QString, QString> shortMap;
     shortMap["h"] = "help";
@@ -151,6 +152,7 @@ CommandLine::parseCli(QStringList const& argv)
     shortMap["l"] = "layout";
     shortMap["ld"] = "layout-direction";
     shortMap["o"] = "output-project";
+    shortMap["j"] = "threads";
 
     // With --output-dir, the last argument is an input like the others, so the parser must know about the option first.
     bool const has_output_dir_option = std::any_of(argv.begin() + 1, argv.end(), [](QString const& arg) {
@@ -186,8 +188,8 @@ CommandLine::parseCli(QStringList const& argv)
                     continue;
                 }
                 // Without a value, these options would use the word "true" as a file or directory name.
-                if (key == "output-project" || key == "output-dir") {
-                    std::cout << "Error: --" << key.toStdString() << " needs a value, as in --" << key.toStdString() << "=<name>" << std::endl;
+                if (key == "output-project" || key == "output-dir" || key == "threads") {
+                    std::cout << "Error: --" << key.toStdString() << " needs a value, as in --" << key.toStdString() << (key == "threads" ? "=4" : "=<name>") << std::endl;
                     m_error = true;
                     continue;
                 }
@@ -218,6 +220,11 @@ CommandLine::parseCli(QStringList const& argv)
                 }
                 if (key == "output-project") {
                     std::cout << "Error: -o needs a value, as in -o=<project_name>" << std::endl;
+                    m_error = true;
+                    continue;
+                }
+                if (key == "threads") {
+                    std::cout << "Error: -j needs a value, as in -j=4" << std::endl;
                     m_error = true;
                     continue;
                 }
@@ -499,6 +506,8 @@ CommandLine::printHelp()
     std::cout << "\t--start-filter=<1...6>\t\t\t-- default: 4" << std::endl;
     std::cout << "\t--end-filter=<1...6>\t\t\t-- default: 6" << std::endl;
     std::cout << "\t--output-project=, -o=<project_name>" << std::endl;
+    std::cout << "\t--threads=, -j=<n|auto>\t\t\t-- process n pages at the same time; auto: one page for each processor core;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   each page then uses one thread, and each page needs its own memory. default: 1" << std::endl;
     std::cout << "\t--pages=<file>[:L|R]|[#]<index>[-<index>][;...]" << std::endl;
     std::cout << "\t\t\t\t\t\t-- process only these pages; other pages keep their page settings and output files" << std::endl;
     std::cout << "\t\t\t\t\t\t   <file>: image name, or path (relative to the project) when names repeat;" << std::endl;

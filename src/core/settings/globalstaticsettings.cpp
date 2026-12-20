@@ -274,24 +274,28 @@ bool GlobalStaticSettings::checkModifiersMatch(const HotKeysId& id, const Qt::Ke
     return false;
 }
 
-void GlobalStaticSettings::setTiffCompressionBW(QString const& compression_name)
+void GlobalStaticSettings::setTiffCompressionBW(QString const& compression_name, bool save_to_settings)
 {
     if (m_tiff_compr_method_bw != compression_name) {
         m_tiff_compression_bw_id = TiffCompressions::info(compression_name).id;
         m_tiff_compr_method_bw = compression_name;
     }
     // QSettings might be out of sync
-    QSettings().setValue(_key_tiff_compr_method_bw, m_tiff_compr_method_bw);
+    if (save_to_settings) {
+        QSettings().setValue(_key_tiff_compr_method_bw, m_tiff_compr_method_bw);
+    }
 }
 
-void GlobalStaticSettings::setTiffCompressionColor(QString const& compression_name)
+void GlobalStaticSettings::setTiffCompressionColor(QString const& compression_name, bool save_to_settings)
 {
     if (m_tiff_compr_method_color != compression_name) {
         m_tiff_compression_color_id = TiffCompressions::info(compression_name).id;
         m_tiff_compr_method_color = compression_name;
     }
     // QSettings might be out of sync
-    QSettings().setValue(_key_tiff_compr_method_color, m_tiff_compr_method_color);
+    if (save_to_settings) {
+        QSettings().setValue(_key_tiff_compr_method_color, m_tiff_compr_method_color);
+    }
 }
 
 void GlobalStaticSettings::updateParams()

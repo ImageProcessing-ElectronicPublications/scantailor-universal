@@ -39,6 +39,40 @@
 
 #include "version.h"
 
+namespace
+{
+
+// Libtiff cannot write such a combination, so the image keeps the default compression.
+uint16
+compressionForImage(int compression, bool bitonal, bool palette_or_alpha)
+{
+    bool fits = true;
+    switch (compression) {
+    case COMPRESSION_JPEG:
+        fits = !bitonal && !palette_or_alpha;
+        break;
+    case COMPRESSION_CCITTRLE:
+    case COMPRESSION_CCITTRLEW:
+    case COMPRESSION_CCITTFAX3:
+    case COMPRESSION_CCITTFAX4:
+        fits = bitonal;
+        break;
+    case COMPRESSION_OJPEG:
+    case COMPRESSION_NEXT:
+    case COMPRESSION_THUNDERSCAN:
+        // Libtiff can only read these codecs.
+        fits = false;
+        break;
+    default:;
+    }
+    if (!fits || !TIFFIsCODECConfigured(uint16(compression))) {
+        return COMPRESSION_LZW;
+    }
+    return uint16(compression);
+}
+
+} // anonymous namespace
+
 /**
  * m_reverseBitsLUT[byte] gives the same byte, but with bit order reversed.
  */
@@ -324,7 +358,8 @@ TiffWriter::writeBitonalOrIndexed8Image(
     default:;
     }
 
-    TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION, uint16(compression));
+    TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION,
+                 compressionForImage(compression, bits_per_sample == 1, photometric == PHOTOMETRIC_PALETTE));
     TIFFSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, bits_per_sample);
     TIFFSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, photometric);
     TIFFSetField(tif.handle(), TIFFTAG_FILLORDER, FILLORDER_MSB2LSB);
@@ -380,7 +415,7 @@ TiffWriter::writeRGB32Image(
     assert(image.format() == QImage::Format_RGB32);
 
     TIFFSetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, uint16(3));
-    TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION, uint16(compression));
+    TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION, compressionForImage(compression, false, false));
     TIFFSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, uint16(8));
     TIFFSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
     if (GlobalStaticSettings::m_use_horizontal_predictor) {
@@ -424,7 +459,7 @@ TiffWriter::writeARGB32Image(
     assert(image.format() == QImage::Format_ARGB32);
 
     TIFFSetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, uint16(4));
-    TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION, uint16(compression));
+    TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION, compressionForImage(compression, false, true));
     TIFFSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, uint16(8));
     TIFFSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
     if (GlobalStaticSettings::m_use_horizontal_predictor) {

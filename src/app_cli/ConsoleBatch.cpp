@@ -1298,6 +1298,14 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
     IntrusivePtr<output::Filter> output = m_ptrStages->outputFilter();
     CommandLine const& cli = CommandLine::get();
 
+    // The CLI does not save these values, because they would change the settings of the GUI.
+    if (cli.hasTiffCompressionBW()) {
+        GlobalStaticSettings::setTiffCompressionBW(cli.getTiffCompressionBW(), false);
+    }
+    if (cli.hasTiffCompressionColor()) {
+        GlobalStaticSettings::setTiffCompressionColor(cli.getTiffCompressionColor(), false);
+    }
+
     for (PageId const& page : allPages) {
 
         // OUTPUT FILTER
@@ -1389,14 +1397,6 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
         }
         if (cli.hasOutputRotation()) {
             params.setOutputRotation(cli.getOutputRotation());
-        }
-
-        if (cli.hasTiffCompressionBW()) {
-            GlobalStaticSettings::setTiffCompressionBW(cli.getTiffCompressionBW());
-        }
-
-        if (cli.hasTiffCompressionColor()) {
-            GlobalStaticSettings::setTiffCompressionColor(cli.getTiffCompressionColor());
         }
 
         output->getSettings()->setParams(page, params);

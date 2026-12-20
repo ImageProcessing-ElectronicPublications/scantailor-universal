@@ -37,7 +37,8 @@ OutputImageParams::OutputImageParams(QSize const& out_image_size, QRect const& c
     dewarping::DistortionModel const& distortion_model,
     DepthPerception const& depth_perception,
     DespeckleLevel const despeckle_level,
-    QString const&TiffCompression)
+    QString const& tiff_compression_bw,
+    QString const& tiff_compression_color)
     :   m_size(out_image_size),
         m_contentRect(content_rect),
         m_dpi(dpi),
@@ -46,7 +47,8 @@ OutputImageParams::OutputImageParams(QSize const& out_image_size, QRect const& c
         m_depthPerception(depth_perception),
         m_dewarpingMode(dewarping_mode),
         m_despeckleLevel(despeckle_level),
-        m_TiffCompression(TiffCompression),
+        m_TiffCompression(tiff_compression_bw),
+        m_TiffCompressionColor(tiff_compression_color),
         m_blackOnWhite(true),
         m_outputRotation(0)
 {
@@ -65,6 +67,8 @@ OutputImageParams::OutputImageParams(QDomElement const& el)
         m_dewarpingMode(el.attribute("dewarpingMode")),
         m_despeckleLevel(despeckleLevelFromString(el.attribute("despeckleLevel"))),
         m_TiffCompression(el.attribute("tiff-compression")),
+        // A project without the second name has one name for both, as in older versions and when the two settings are equal.
+        m_TiffCompressionColor(el.attribute("tiff-compression-non-bw", el.attribute("tiff-compression"))),
         m_blackOnWhite(el.attribute("blackOnWhite", "1") == "1"),
         m_outputRotation(Params::normalizeOutputRotation(el.attribute("outputRotation").toInt()))
 {
@@ -86,6 +90,9 @@ OutputImageParams::toXml(QDomDocument& doc, QString const& name) const
     el.setAttribute("dewarpingMode", m_dewarpingMode.toString());
     el.setAttribute("despeckleLevel", despeckleLevelToString(m_despeckleLevel));
     el.setAttribute("tiff-compression", m_TiffCompression);
+    if (m_TiffCompressionColor != m_TiffCompression) {
+        el.setAttribute("tiff-compression-non-bw", m_TiffCompressionColor);
+    }
     if (!m_blackOnWhite) {
         el.setAttribute("blackOnWhite", "0");
     }
@@ -115,7 +122,8 @@ OutputImageParams::matches(OutputImageParams const& other) const
         return false;
     }
 
-    if (m_TiffCompression != other.m_TiffCompression || other.m_TiffCompression.isEmpty()) {
+    if (m_TiffCompression != other.m_TiffCompression || other.m_TiffCompression.isEmpty()
+            || m_TiffCompressionColor != other.m_TiffCompressionColor) {
         return false;
     }
 

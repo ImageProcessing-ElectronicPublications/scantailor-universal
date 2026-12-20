@@ -252,16 +252,22 @@ RelinkingModel::relinkMissingFromFolder(QString const& folder)
         QList<QString> candidates(
             (item.type == RelinkablePath::Dir ? dirs : files).values(nameKey(old_fi.fileName()))
         );
-        if (candidates.size() > 1) {
+        if (candidates.size() > 1 || item.type == RelinkablePath::Dir) {
             // prefer the one in a folder of the same name as before (book/001.jpg)
             QString const old_parent(nameKey(QFileInfo(old_fi.path()).fileName()));
             QList<QString> same_parent;
             for (QString const& c : candidates) {
-                if (nameKey(QFileInfo(QFileInfo(c).path()).fileName()) == old_parent) {
+                if (nameKey(QFileInfo(QFileInfo(c).path()).fileName()) == old_parent
+                        || (item.type == RelinkablePath::Dir && c == root)) {
                     same_parent.append(c);
                 }
             }
-            candidates = same_parent.size() == 1 ? same_parent : candidates;
+            // A folder such as "out" of another book must not replace the output folder, because the next batch run writes over its files.
+            if (item.type == RelinkablePath::Dir) {
+                candidates = same_parent;
+            } else {
+                candidates = same_parent.size() == 1 ? same_parent : candidates;
+            }
         }
 
         if (candidates.isEmpty()) {

@@ -25,6 +25,15 @@
 #include <iostream>
 #include <cmath>
 #include <assert.h>
+#include <algorithm>
+#include <atomic>
+#include <exception>
+#include <functional>
+#include <mutex>
+#include <thread>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include "Utils.h"
 #include "ProjectPages.h"
@@ -77,6 +86,7 @@
 #include "filters/output/CacheDrivenTask.h"
 
 #include <QMap>
+#include <QThread>
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
@@ -385,6 +395,77 @@ ConsoleBatch::checkImageFiles() const
     }
 }
 
+// The first exception stops the start of new pages, and the other workers finish their current pages before it goes on.
+static void
+runPages(int const count, int const threads, std::function<void(int)> const& process_page)
+{
+    if (threads <= 1 || count <= 1) {
+        for (int i = 0; i < count; ++i) {
+            process_page(i);
+        }
+        return;
+    }
+
+    std::atomic<int> next(0);
+    std::atomic<bool> stop(false);
+    std::exception_ptr error;
+    std::mutex error_mutex;
+    std::vector<std::thread> workers;
+    auto const join_all = [&]() {
+        for (std::thread& worker : workers) {
+            worker.join();
+        }
+    };
+    try {
+        for (int t = 0; t < std::min(threads, count); ++t) {
+            workers.emplace_back([&]() {
+#ifdef _OPENMP
+                // The pages already use all the processor cores, so more OpenMP threads for each page only make it slower.
+                omp_set_num_threads(1);
+#endif
+                for (int i = next++; i < count && !stop; i = next++) {
+                    try {
+                        process_page(i);
+                    } catch (...) {
+                        std::lock_guard<std::mutex> const lock(error_mutex);
+                        if (!error) {
+                            error = std::current_exception();
+                        }
+                        stop = true;
+                    }
+                }
+            });
+        }
+    } catch (...) {
+        // Without the join, the destructor of a running std::thread stops the program.
+        stop = true;
+        join_all();
+        throw;
+    }
+    join_all();
+    if (error) {
+        std::rethrow_exception(error);
+    }
+}
+
+static int
+threadCount(CommandLine const& cli)
+{
+    if (!cli.hasThreads()) {
+        return 1;
+    }
+    QString const value = cli.threads();
+    if (value == QLatin1String("auto")) {
+        return std::max(1, QThread::idealThreadCount());
+    }
+    bool ok = false;
+    int const threads = value.toInt(&ok);
+    if (!ok || threads < 1) {
+        throw std::runtime_error("Error: --threads needs a number of 1 or more, or auto.");
+    }
+    return threads;
+}
+
 // process the image vector **images** and save output to **output_dir**
 void
 ConsoleBatch::process()
@@ -419,6 +500,7 @@ ConsoleBatch::process()
     }
 
     bool const json = cli.isJsonProgress();
+    int const threads = threadCount(cli);
 
     // run filters
     for (int j = startFilterIdx; j <= endFilterIdx; j++) {
@@ -428,7 +510,9 @@ ConsoleBatch::process()
 
         // Pages outside --pages still count in the aggregate size, as in a GUI batch from the current page.
         bool const check_agg_size = m_hasPageFilter && j == m_ptrStages->pageLayoutFilterIdx();
-        QSizeF const agg_size_before = check_agg_size
+        // At the output stage, a page without current page layout settings changes the aggregate size, and other pages can then have the old size.
+        bool const check_output_agg_size = j == m_ptrStages->outputFilterIdx();
+        QSizeF const agg_size_before = (check_agg_size || check_output_agg_size)
                                        ? m_ptrStages->pageLayoutFilter()->getSettings()->getAggregateHardSizeMM()
                                        : QSizeF();
 
@@ -437,7 +521,14 @@ ConsoleBatch::process()
         std::set<PageId> const selection = selectedPages(page_sequence);
         setupFilter(j, selection);
 
-        int const num_pages = int(selection.size());
+        // The workers take the pages by index, and the index in the JSON events stays the page order.
+        std::vector<PageInfo> pages;
+        for (PageInfo const& page : page_sequence) {
+            if (selection.count(page.id()) != 0) {
+                pages.push_back(page);
+            }
+        }
+        int const num_pages = int(pages.size());
         if (json) {
             QJsonObject ev;
             ev["event"] = QStringLiteral("stage_start");
@@ -447,16 +538,10 @@ ConsoleBatch::process()
             printJsonLine(ev);
         }
 
-        int page_index = 0;
+        std::mutex mutex;
         int failed_pages = 0;
-        for (const PageInfo& page : page_sequence) {
-            if (selection.count(page.id()) == 0) {
-                continue;
-            }
-            if (cli.isVerbose()) {
-                std::cout << "\tProcessing: " << page.imageId().filePath().toLocal8Bit().constData() << "\n";
-            }
-
+        auto process_page = [&](int const page_index) {
+            PageInfo const& page = pages[page_index];
             QJsonObject ev;
             if (json) {
                 ev["stage"] = j + 1;
@@ -469,13 +554,20 @@ ConsoleBatch::process()
                 }
                 ev["side"] = page.id().subPageAsString();
             }
-            ++page_index;
 
-            IntrusivePtr<LoadFileTask> bgTask = createCompositeTask(page, j);
+            IntrusivePtr<LoadFileTask> bgTask;
+            {
+                std::lock_guard<std::mutex> const lock(mutex);
+                if (cli.isVerbose()) {
+                    std::cout << "\tProcessing: " << page.imageId().filePath().toLocal8Bit().constData() << "\n";
+                }
+                bgTask = createCompositeTask(page, j);
+            }
             FilterResultPtr result;
             try {
                 result = (*bgTask)();
             } catch (std::exception const& e) {
+                std::lock_guard<std::mutex> const lock(mutex);
                 ++m_pageErrors;
                 if (json) {
                     ev["event"] = QStringLiteral("page_error");
@@ -485,6 +577,7 @@ ConsoleBatch::process()
                 throw;
             }
 
+            std::lock_guard<std::mutex> const lock(mutex);
             bool const load_error = bgTask->loadFailed() && !isResourcePath(page.imageId().filePath());
             if (load_error) {
                 std::cerr << "Error: The image cannot be loaded: "
@@ -497,7 +590,7 @@ ConsoleBatch::process()
                 ++m_pageErrors;
             }
             if (!json) {
-                continue;
+                return;
             }
             if (load_error) {
                 ev["event"] = QStringLiteral("page_error");
@@ -510,7 +603,8 @@ ConsoleBatch::process()
                 }
             }
             printJsonLine(ev);
-        }
+        };
+        runPages(num_pages, threads, process_page);
         if (failed_pages > 0) {
             throw std::runtime_error(
                 "Error: " + std::to_string(failed_pages) + " page(s) failed because their images cannot be loaded."
@@ -521,6 +615,11 @@ ConsoleBatch::process()
                 agg_size_before != m_ptrStages->pageLayoutFilter()->getSettings()->getAggregateHardSizeMM()) {
             std::cerr << "Warning: the aggregate page size changed. The pages that are not in --pages"
                       << " keep their old output size. Run stages 5-6 on all pages to make the sizes equal again."
+                      << std::endl;
+        } else if (check_output_agg_size &&
+                   agg_size_before != m_ptrStages->pageLayoutFilter()->getSettings()->getAggregateHardSizeMM()) {
+            std::cerr << "Warning: the aggregate page size changed in stage 6, because some pages had no current"
+                      << " page layout settings. Some pages can have the old output size. Run stages 5-6 again."
                       << std::endl;
         }
     }

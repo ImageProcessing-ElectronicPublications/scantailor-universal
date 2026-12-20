@@ -364,6 +364,14 @@ public:
     {
         return contains("page-detection-tolerance") && !m_options["page-detection-tolerance"].isEmpty();
     }
+    bool hasThreads() const
+    {
+        return contains("threads");
+    }
+    QString threads() const
+    {
+        return m_options.value("threads");
+    }
     bool hasPages() const
     {
         return contains("pages");

@@ -1208,7 +1208,7 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
 
         output::ColorParams colorParams = params.colorParams();
         if (cli.hasColorMode()) {
-            colorParams.setColorMode(cli.getColorMode());
+            colorParams.setColorModeWithDefaults(cli.getColorMode());
         }
 
         if (cli.hasWhiteMargins() || cli.hasNormalizeIllumination() ||
@@ -1232,6 +1232,42 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
             colorParams.setColorGrayscaleOptions(cgo);
         }
 
+        // Start from the page options, so that the fill flags alone do not reset the other options.
+        if (cli.hasFillOffcut() || cli.hasFillMargins() || cli.hasFillingColor()) {
+            output::ColorGrayscaleOptions cgo(colorParams.colorGrayscaleOptions());
+            if (cli.hasFillOffcut()) {
+                cgo.setFillOffcut(true);
+            }
+            if (cli.hasFillMargins()) {
+                cgo.setFillMargins(true);
+            }
+            if (cli.hasFillingColor()) {
+                if (!cli.isFillingColorValid()) {
+                    throw std::runtime_error("--filling-color must be background, white or black.");
+                }
+                cgo.setFillingColor(cli.getFillingColor());
+            }
+            colorParams.setColorGrayscaleOptions(cgo);
+        }
+
+        if (cli.hasGrayscaleFirst()) {
+            QString const value = cli.getGrayscaleFirst();
+            output::GrayscaleFirst mode;
+            if (value == "true" || value == "1") {
+                mode = output::GRAYSCALE_FIRST_ON;
+            } else if (value == "false" || value == "0") {
+                mode = output::GRAYSCALE_FIRST_OFF;
+            } else if (value == "auto") {
+                mode = output::GRAYSCALE_FIRST_AUTO;
+            } else {
+                // A typo must not change the option without a message.
+                throw std::runtime_error("--grayscale-first must be true, false, 1, 0 or auto.");
+            }
+            output::ColorGrayscaleOptions cgo(colorParams.colorGrayscaleOptions());
+            cgo.setGrayscaleFirst(mode);
+            colorParams.setColorGrayscaleOptions(cgo);
+        }
+
         if (cli.hasThreshold()) {
             output::BlackWhiteOptions bwo;
             bwo.setThresholdAdjustment(cli.getThreshold());
@@ -1249,6 +1285,9 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
         }
         if (cli.hasDepthPerception()) {
             params.setDepthPerception(cli.getDepthPerception());
+        }
+        if (cli.hasOutputRotation()) {
+            params.setOutputRotation(cli.getOutputRotation());
         }
 
         if (cli.hasTiffCompressionBW()) {

@@ -280,6 +280,35 @@ public:
     {
         return contains("normalize-illumination");
     }
+    bool hasFillOffcut() const
+    {
+        return contains("fill-offcut");
+    }
+    bool hasFillMargins() const
+    {
+        return contains("fill-margins");
+    }
+    bool hasFillingColor() const
+    {
+        return contains("filling-color") && !m_options["filling-color"].isEmpty();
+    }
+    bool isFillingColorValid() const
+    {
+        QString const value = m_options["filling-color"].toLower();
+        return value == "background" || value == "white" || value == "black";
+    }
+    output::FillingColor getFillingColor() const
+    {
+        return output::ColorGrayscaleOptions::parseFillingColor(m_options["filling-color"].toLower());
+    }
+    bool hasGrayscaleFirst() const
+    {
+        return contains("grayscale-first");
+    }
+    QString getGrayscaleFirst() const
+    {
+        return m_options["grayscale-first"].toLower();
+    }
     bool hasThreshold() const
     {
         return contains("threshold") && !m_options["threshold"].isEmpty();
@@ -295,6 +324,10 @@ public:
     bool hasMatchLayoutTolerance() const
     {
         return contains("match-layout-tolerance") && !m_options["match-layout-tolerance"].isEmpty();
+    }
+    bool hasOutputRotation() const
+    {
+        return contains("output-rotate") && !m_options["output-rotate"].isEmpty();
     }
     bool hasDepthPerception() const
     {
@@ -452,6 +485,10 @@ public:
     {
         return m_depthPerception;
     }
+    int getOutputRotation() const
+    {
+        return m_outputRotation;
+    }
     float getMatchLayoutTolerance() const
     {
         return m_matchLayoutTolerance;
@@ -553,6 +590,7 @@ private:
     int m_endFilterIdx;
     output::DewarpingMode m_dewarpingMode;
     bool m_deskewPictures = false;
+    int m_outputRotation = 0;
     output::DespeckleLevel m_despeckleLevel;
     output::DepthPerception m_depthPerception;
     float m_matchLayoutTolerance;
@@ -595,6 +633,7 @@ private:
     int fetchEndFilterIdx();
     output::DewarpingMode fetchDewarpingMode();
     bool fetchDeskewPictures();
+    int fetchOutputRotation();
     output::DespeckleLevel fetchDespeckleLevel();
     output::DepthPerception fetchDepthPerception();
     float fetchMatchLayoutTolerance();

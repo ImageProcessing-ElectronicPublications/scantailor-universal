@@ -108,10 +108,15 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "color-mode";
     opts << "white-margins";
     opts << "normalize-illumination";
+    opts << "fill-offcut";
+    opts << "fill-margins";
+    opts << "filling-color";
+    opts << "grayscale-first";
     opts << "threshold";
     opts << "despeckle";
     opts << "dewarping";
     opts << "depth-perception";
+    opts << "output-rotate";
     opts << "start-filter";
     opts << "end-filter";
     opts << "output-project";
@@ -326,6 +331,7 @@ CommandLine::setup()
     m_matchLayoutTolerance = fetchMatchLayoutTolerance();
     m_dewarpingMode = fetchDewarpingMode();
     m_deskewPictures = fetchDeskewPictures();
+    m_outputRotation = fetchOutputRotation();
     m_compressionBW = fetchCompressionBW();
     m_compressionColor = fetchCompressionColor();
     m_language = fetchLanguage();
@@ -477,10 +483,19 @@ CommandLine::printHelp()
     std::cout << "\t--picture-shape=<free|rectangular>\n\t\t\t\t\t\t-- default: free" << std::endl;
     std::cout << "\t--white-margins\t\t\t\t-- default: false" << std::endl;
     std::cout << "\t--normalize-illumination\t\t-- default: false" << std::endl;
+    std::cout << "\t--fill-offcut\t\t\t\t-- color mode only; default: false" << std::endl;
+    std::cout << "\t--fill-margins\t\t\t\t-- color mode only, no effect with white margins; default: false" << std::endl;
+    std::cout << "\t--filling-color=<background|white|black>\t-- color mode only; default: background" << std::endl;
+    std::cout << "\t--grayscale-first[=<true|false|auto>]\t-- color and mixed modes only: convert the original image to grayscale" << std::endl;
+    std::cout << "\t\t\t\t\t\t   before all other output steps, so that the output file is grayscale; default: false." << std::endl;
+    std::cout << "\t\t\t\t\t\t   auto: convert only the pages where the pictures have no color." << std::endl;
+    std::cout << "\t\t\t\t\t\t   --white-margins, --normalize-illumination and the layer options reset it, so give it again with them." << std::endl;
     std::cout << "\t--threshold=<n>\t\t\t\t-- n<0 thinner, n>0 thicker; default: 0" << std::endl;
     std::cout << "\t--despeckle=<off|cautious|normal|aggressive>\n\t\t\t\t\t\t-- default: normal" << std::endl;
     std::cout << "\t--dewarping=<off|auto>\t\t\t-- default: off" << std::endl;
     std::cout << "\t--depth-perception=<1.0...3.0>\t\t-- default: 2.0" << std::endl;
+    std::cout << "\t--output-rotate=<0|90|180|270>\t\t-- turns only the final output image clockwise, for example a sideways table;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   filters 1-5 keep the book orientation. With 90 or 270, width and height swap. default: 0" << std::endl;
     std::cout << "\t--start-filter=<1...6>\t\t\t-- default: 4" << std::endl;
     std::cout << "\t--end-filter=<1...6>\t\t\t-- default: 6" << std::endl;
     std::cout << "\t--output-project=, -o=<project_name>" << std::endl;
@@ -898,6 +913,25 @@ CommandLine::fetchDeskewPictures()
     std::cout << "Wrong --deskew-pictures value " << m_options.value("deskew-pictures").toLocal8Bit().constData()
               << ", use true, false, 1 or 0" << std::endl;
     exit(1);
+}
+
+int
+CommandLine::fetchOutputRotation()
+{
+    if (!hasOutputRotation()) {
+        return 0;
+    }
+
+    QString const value = m_options.value("output-rotate");
+    bool ok = false;
+    int const degrees = value.toInt(&ok);
+    if (!ok || (degrees != 0 && degrees != 90 && degrees != 180 && degrees != 270)) {
+        std::cout << "Wrong output rotation " << value.toLocal8Bit().constData()
+                  << ", use 0, 90, 180 or 270" << std::endl;
+        exit(1);
+    }
+
+    return degrees;
 }
 
 output::DewarpingMode

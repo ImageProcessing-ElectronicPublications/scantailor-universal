@@ -32,6 +32,7 @@
 #include <QJsonValue>
 
 #include "CommandLine.h"
+#include "OpenMpWaitPolicy.h"
 #include "PngMetadataLoader.h"
 #include "TiffMetadataLoader.h"
 #include "JpegMetadataLoader.h"
@@ -111,6 +112,7 @@ printRunError(QString const& message)
 
 int main(int argc, char** argv)
 {
+    openmp_wait_policy::usePassiveWait(argv);
     Q_INIT_RESOURCE(core_resources);
     QCoreApplication app(argc, argv);
     ImageLoader::allowLargeImages();

@@ -72,4 +72,13 @@ jobs:
           CMAKE_BUILD_TYPE: Release
         run: .build\test.ps1 -ReleaseType "${{ env.CMAKE_BUILD_TYPE }}"
         shell: powershell
+      - name: Collect the portable bundle and test the CLI
+        shell: powershell
+        run: .build\collect-portable.ps1
+      # The portable bundle of each push and PR lets testers use a change before a release.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scantailor-universal-windows-x64-portable
+          path: dist/
+          retention-days: 30
 

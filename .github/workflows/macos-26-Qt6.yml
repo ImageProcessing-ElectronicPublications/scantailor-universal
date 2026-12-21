@@ -18,7 +18,7 @@ jobs:
         with:
           submodules: recursive
       - name: Install packages
-        run: brew install jpeg libpng boost libcanberra openjpeg exiv2
+        run: brew install jpeg libpng boost libcanberra openjpeg exiv2 mupdf mujs gumbo-parser jbig2dec harfbuzz freetype
       - name: Install Qt
         run: brew install qt@6
       - name: Build
@@ -33,3 +33,13 @@ jobs:
         env:
           QT_QPA_PLATFORM: 'offscreen'
         run: .build/test.sh
+      - name: Make the dmg
+        env:
+          # A PR run checks out a merge commit, so the name takes the head commit of the PR.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: .build/make-dmg.sh "${HEAD_SHA::7}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scantailor-universal-macos-arm64-dmg
+          path: packages/*.dmg
+          retention-days: 30

@@ -1,0 +1,55 @@
+name: ubuntu 26.04 Qt6
+
+on:
+  push:
+    branches:
+      - master
+      - CI
+  pull_request: {}
+
+jobs:
+
+  linux-26_04-Qt6:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+    steps:
+      - name: Update package lists
+        run: sudo apt-get update
+      - name: Install packages
+        run: sudo apt-get install -y qt6-base-dev libqt6svg6-dev qt6-tools-dev libtiff-dev libjpeg-dev libpng-dev libboost-all-dev libcanberra-dev libopenjp2-7-dev libexiv2-dev libmupdf-dev libharfbuzz-dev libjbig2dec0-dev libmujs-dev libgumbo-dev lintian
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: 8
+        run: .build/build.sh -DQtPkgList=Qt6 -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -DENABLE_TESTS=on -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF
+      - name: Run autotests
+        env:
+          QT_QPA_PLATFORM: 'offscreen'
+        run: .build/test.sh
+
+      - name: Make the deb package
+        env:
+          # A PR run checks out a merge commit, so the name takes the head commit of the PR.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          .build/package.sh
+          deb=$(ls build/scantailor-universal-*.deb | head -1)
+          lintian "$deb" || true
+          mkdir -p packages
+          # The package needs the libraries of Ubuntu 26.04, so the name tells the system.
+          cp "$deb" "packages/scantailor-universal-${HEAD_SHA::7}-ubuntu26.04-amd64.deb"
+      - name: Install the package
+        run: |
+          sudo apt-get install -y ./packages/*.deb
+          scantailor-universal-cli --help > /dev/null
+          .build/pdf-smoke.sh scantailor-universal-cli
+      - name: Archive deb package
+        uses: actions/upload-artifact@v4
+        with:
+          name: scantailor-universal-ubuntu26.04-qt6
+          path: packages/*.deb
+          retention-days: 30

@@ -24,6 +24,7 @@
 #include <QString>
 #include <QJsonObject>
 #include <set>
+#include <stdexcept>
 #include <vector>
 
 #include "IntrusivePtr.h"
@@ -43,6 +44,13 @@
 #include "ProjectReader.h"
 
 class LoadFileTask;
+
+// The good pages of a run with a bad image keep their results, so the caller still writes the previews and the project.
+class PageLoadError : public std::runtime_error
+{
+public:
+    using std::runtime_error::runtime_error;
+};
 
 class ConsoleBatch
 {
@@ -75,10 +83,11 @@ private:
     IntrusivePtr<ThumbnailPixmapCache> m_ptrThumbnailCache;
     std::unique_ptr<ProjectReader> m_ptrReader;
     bool m_hasPageFilter;
+    bool m_runEndsBeforeSelectContent;
     std::set<PageId> m_filterPages;
     std::set<ImageId> m_filterImages;
 
-    void parsePageFilter(QString const& value);
+    void parsePageFilter(QString const& value, bool split_in_run);
     std::set<PageId> selectedPages(PageSequence const& pages) const;
 
     void setupFilter(int idx, std::set<PageId> allPages);

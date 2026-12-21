@@ -242,7 +242,7 @@ ConsoleBatch::ConsoleBatch(std::vector<ImageFileInfo> const& images, QString con
     :   batch(true), debug(true), m_pageErrors(0),
         m_ptrDisambiguator(new FileNameDisambiguator),
         m_ptrPages(new ProjectPages(images, ProjectPages::AUTO_PAGES, layout)),
-        m_hasPageFilter(false)
+        m_hasPageFilter(false), m_runEndsBeforeSelectContent(false)
 {
     PageSelectionAccessor const accessor((IntrusivePtr<PageSelectionProvider>())); // Won't really be used anyway.
     m_ptrStages = IntrusivePtr<StageSequence>(new StageSequence(m_ptrPages, accessor));
@@ -253,7 +253,7 @@ ConsoleBatch::ConsoleBatch(std::vector<ImageFileInfo> const& images, QString con
 }
 
 ConsoleBatch::ConsoleBatch(QString const project_file)
-    :   batch(true), debug(true), m_pageErrors(0), m_hasPageFilter(false)
+    :   batch(true), debug(true), m_pageErrors(0), m_hasPageFilter(false), m_runEndsBeforeSelectContent(false)
 {
     QFile file(project_file);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -280,9 +280,19 @@ ConsoleBatch::ConsoleBatch(QString const project_file)
     QString output_directory = m_ptrReader->outputDirectory();
     if (!cli.outputDirectory().isEmpty()) {
         output_directory = cli.outputDirectory();
-    } else {
-        // A path from another computer, for example a Windows path on Linux, must not make new folders here.
-        if (output_directory.isEmpty() || !QDir(output_directory).exists()) {
+    } else if (output_directory.isEmpty() || !QDir(output_directory).exists()) {
+        // When somebody removes the output folder, the CLI makes it again, but not for a path from another computer.
+        bool foreign_path = output_directory.isEmpty() || !QFileInfo(output_directory).absoluteDir().exists();
+#ifndef _WIN32
+        static QRegularExpression const drive_rx("^[A-Za-z]:[\\\\/]");
+        foreign_path = foreign_path || output_directory.contains(QLatin1Char('\\'))
+                       || drive_rx.match(output_directory).hasMatch();
+#else
+        // A path from Linux or macOS has no drive letter, and Windows would put it on the current drive.
+        QString const slash_path(QDir::fromNativeSeparators(output_directory));
+        foreign_path = foreign_path || (slash_path.startsWith(QLatin1Char('/')) && !slash_path.startsWith(QLatin1String("//")));
+#endif
+        if (foreign_path || !QDir().mkpath(output_directory)) {
             throw std::runtime_error(
                 "The output directory of the project does not exist: " + output_directory.toStdString()
                 + ". Give one as the last argument or with --output-dir."
@@ -369,9 +379,19 @@ ConsoleBatch::checkImageFiles() const
 {
     std::set<QString> checked;
     int bad_files = 0;
+    // The run does not read the images of pages outside --pages, so they can be missing.
+    std::set<ImageId> selected_images;
+    if (m_hasPageFilter) {
+        for (PageId const& id : selectedPages(m_ptrPages->toPageSequence(PAGE_VIEW))) {
+            selected_images.insert(id.imageId());
+        }
+    }
     PageSequence const images = m_ptrPages->toPageSequence(IMAGE_VIEW);
     for (PageInfo const& page : images) {
         QString const path = page.imageId().filePath();
+        if (m_hasPageFilter && selected_images.count(page.imageId()) == 0) {
+            continue;
+        }
         if (isResourcePath(path) || !checked.insert(path).second) {
             continue;
         }
@@ -474,9 +494,6 @@ ConsoleBatch::process()
 {
     CommandLine const& cli = CommandLine::get();
 
-    // Stop before the filters write output or change settings, because these images will fail later.
-    checkImageFiles();
-
     // get first filter id
     int startFilterIdx = m_ptrStages->fixOrientationFilterIdx();
     if (cli.hasStartFilterIdx()) {
@@ -497,12 +514,30 @@ ConsoleBatch::process()
         endFilterIdx = ef;
     }
 
+    int const split_idx = m_ptrStages->pageSplitFilterIdx();
+    bool const split_in_run = startFilterIdx <= split_idx && endFilterIdx >= split_idx;
+    // A load error ends the run early, but a missing preview is a note only when the user asked for a run without filter 4.
+    m_runEndsBeforeSelectContent = endFilterIdx < m_ptrStages->selectContentFilterIdx();
+
+    // Read --pages before the file check, because only the images of the selected pages must exist.
     if (cli.hasPages()) {
-        parsePageFilter(cli.pages());
+        parsePageFilter(cli.pages(), split_in_run);
+    }
+
+    // Stop before the filters write output or change settings, because these images will fail later.
+    checkImageFiles();
+
+    // Filter 2 can move the split line of both halves, so the other half also needs the later filters.
+    if (m_hasPageFilter && split_in_run) {
+        for (PageId const& id : m_filterPages) {
+            m_filterImages.insert(id.imageId());
+        }
+        m_filterPages.clear();
     }
 
     bool const json = cli.isJsonProgress();
     int const threads = threadCount(cli);
+    std::string load_error;
 
     // run filters
     for (int j = startFilterIdx; j <= endFilterIdx; j++) {
@@ -523,12 +558,16 @@ ConsoleBatch::process()
         std::set<PageId> const selection = selectedPages(page_sequence);
         setupFilter(j, selection);
 
-        // The workers take the pages by index, and the index in the JSON events stays the page order.
+        // The JSON index is the position in the project pages of this stage, and a split in this run can change it.
         std::vector<PageInfo> pages;
+        std::vector<int> project_indexes;
+        int project_index = 0;
         for (PageInfo const& page : page_sequence) {
             if (selection.count(page.id()) != 0) {
                 pages.push_back(page);
+                project_indexes.push_back(project_index);
             }
+            ++project_index;
         }
         int const num_pages = int(pages.size());
         if (json) {
@@ -548,7 +587,7 @@ ConsoleBatch::process()
             if (json) {
                 ev["stage"] = j + 1;
                 ev["name"] = stageName(j);
-                ev["index"] = page_index;
+                ev["index"] = project_indexes[page_index];
                 ev["pages"] = num_pages;
                 ev["image"] = QFileInfo(page.imageId().filePath()).fileName();
                 if (page.imageId().isMultiPageFile()) {
@@ -608,9 +647,10 @@ ConsoleBatch::process()
         };
         runPages(num_pages, threads, process_page);
         if (failed_pages > 0) {
-            throw std::runtime_error(
-                "Error: " + std::to_string(failed_pages) + " page(s) failed because their images cannot be loaded."
-            );
+            // The later filters need this filter on all pages, so the run ends here as with --end-filter.
+            load_error = "Error: " + std::to_string(failed_pages) + " page(s) failed because their images cannot be loaded.";
+            endFilterIdx = j;
+            break;
         }
 
         if (check_agg_size &&
@@ -635,6 +675,10 @@ ConsoleBatch::process()
     // update statistics for executed filters
     for (int j = 0; j <= endFilterIdx; j++) {
         m_ptrStages->filterAt(j)->updateStatistics();
+    }
+
+    if (!load_error.empty()) {
+        throw PageLoadError(load_error);
     }
 }
 
@@ -671,7 +715,13 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
     int failures = 0;
     ImageId loaded_image_id;
     QImage image;
-    for (PageInfo const& page : m_ptrPages->toPageSequence(PAGE_VIEW)) {
+    PageSequence const pages = m_ptrPages->toPageSequence(PAGE_VIEW);
+    // The other pages did not change in this run, so their previews are not necessary.
+    std::set<PageId> const selection = selectedPages(pages);
+    for (PageInfo const& page : pages) {
+        if (selection.count(page.id()) == 0) {
+            continue;
+        }
         QString const file_name(
             QFileInfo(m_outFileNameGen.fileNameFor(page.id())).completeBaseName() + ".png"
         );
@@ -694,9 +744,15 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
             sc_settings->setPageParams(page.id(), *sc_params);
         }
         if (!collector.collected()) {
-            std::cerr << "No preview for " << file_name.toLocal8Bit().constData()
-                      << ": filters 1-4 are not complete for this page." << std::endl;
-            ++failures;
+            // A run that ends before filter 4 cannot make a content box, so only that run gives a note and not an error.
+            if (m_runEndsBeforeSelectContent) {
+                std::cerr << "Note: no preview for " << file_name.toLocal8Bit().constData()
+                          << ", because filters 1-4 are not complete for this page." << std::endl;
+            } else {
+                std::cerr << "No preview for " << file_name.toLocal8Bit().constData()
+                          << ": filters 1-4 are not complete for this page." << std::endl;
+                ++failures;
+            }
             continue;
         }
 
@@ -735,7 +791,7 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
 }
 
 void
-ConsoleBatch::parsePageFilter(QString const& value)
+ConsoleBatch::parsePageFilter(QString const& value, bool const split_in_run)
 {
     static QRegularExpression const index_rx("^#?(\\d+)(?:-(\\d+))?$");
     static QRegularExpression const file_rx("^(.+?)(?::([LRlr]))?$");
@@ -748,6 +804,7 @@ ConsoleBatch::parsePageFilter(QString const& value)
     PageSequence const pages = m_ptrPages->toPageSequence(PAGE_VIEW);
     QStringList unknown;
     QStringList ambiguous;
+    QStringList not_split;
     for (QString const& raw : value.split(';', QStringSkipEmptyParts)) {
         QString const item(raw.trimmed());
         if (item.isEmpty()) {
@@ -789,7 +846,9 @@ ConsoleBatch::parsePageFilter(QString const& value)
                 want.remove(0, 3);
             }
             QChar const side = file_m.captured(2).isEmpty() ? QChar() : file_m.captured(2).toUpper().at(0);
-            std::set<ImageId> matched_images;
+            // The pages of a multi-page file have one ImageId each, so count the files.
+            std::set<QString> matched_files;
+            bool unsplit_match = false;
             for (PageInfo const& page : pages) {
                 // Compare the path to tell apart two scans with the same name in different folders.
                 QString const file_path(QDir::fromNativeSeparators(page.imageId().filePath()));
@@ -800,26 +859,44 @@ ConsoleBatch::parsePageFilter(QString const& value)
                 if (!same_file) {
                     continue;
                 }
-                matched_images.insert(page.imageId());
+                matched_files.insert(file_path);
                 PageId::SubPage const sub_page = page.id().subPage();
                 if (side.isNull()) {
                     m_filterImages.insert(page.imageId());
                     found = true;
+                } else if (sub_page == PageId::SINGLE_PAGE) {
+                    // When filter 2 can split the image in this run, an entry for one half selects the whole image.
+                    if (split_in_run) {
+                        m_filterImages.insert(page.imageId());
+                        found = true;
+                    } else {
+                        unsplit_match = true;
+                    }
                 } else if ((side == 'L' && sub_page == PageId::LEFT_PAGE) ||
                            (side == 'R' && sub_page == PageId::RIGHT_PAGE)) {
                     m_filterPages.insert(page.id());
                     found = true;
                 }
             }
-            if (matched_images.size() > 1) {
+            if (matched_files.size() > 1) {
                 ambiguous.append(item);
             }
+            // Some pages of a multi-page file can stay whole, so only an entry without a matched half gives this error.
+            if (!found && unsplit_match) {
+                not_split.append(item);
+            }
         }
-        if (!found) {
+        if (!found && !not_split.contains(item)) {
             unknown.append(item);
         }
     }
 
+    if (!not_split.isEmpty()) {
+        throw std::runtime_error(
+            ("Error: --pages: \"" + not_split.join("\", \"")
+             + "\" is not split into halves; give the file without :L or :R, or include filter 2 in the run").toLocal8Bit().constData()
+        );
+    }
     if (!unknown.isEmpty()) {
         throw std::runtime_error(
             ("Error: --pages: no page matches \"" + unknown.join("\", \"") + "\"").toLocal8Bit().constData()

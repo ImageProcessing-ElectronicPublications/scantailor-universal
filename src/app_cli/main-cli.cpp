@@ -100,6 +100,15 @@ detectOrientation(QString const& list_file)
     return 0;
 }
 
+// The same file can have many spellings, such as "./a.ScanTailor" or a symbolic link.
+static QString
+comparableFilePath(QString const& path)
+{
+    QFileInfo const info(path);
+    QString const canonical(info.canonicalFilePath());
+    return canonical.isEmpty() ? QDir::cleanPath(info.absoluteFilePath()) : canonical;
+}
+
 static void
 printRunError(QString const& message)
 {
@@ -190,8 +199,10 @@ int main(int argc, char** argv)
     bool const no_output = cli.outputDirectory().isEmpty() && cli.projectFile().isEmpty();
     if (cli.hasHelp() || no_output || (cli.images().size() == 0 && cli.projectFile().isEmpty())) {
         cli.printHelp();
+        // A script that reads the JSON lines must see a failed run in the exit code too.
         if (json && !cli.hasHelp()) {
             printRunError(QStringLiteral("no input images or no output directory"));
+            return 1;
         }
         return 0;
     }
@@ -232,6 +243,7 @@ int main(int argc, char** argv)
     }
 
     std::unique_ptr<ConsoleBatch> cbatch;
+    QString load_error;
 
     try {
         if (!cli.projectFile().isEmpty()) {
@@ -240,6 +252,10 @@ int main(int argc, char** argv)
             cbatch.reset(new ConsoleBatch(cli.images(), cli.outputDirectory(), cli.getLayoutDirection()));
         }
         cbatch->process();
+    } catch (PageLoadError const& e) {
+        // The good pages have their results, so the previews still run, and a save to another project file too.
+        std::cerr << e.what() << std::endl;
+        load_error = QString::fromLocal8Bit(e.what());
     } catch (std::exception const& e) {
         std::cerr << e.what() << std::endl;
         if (json) {
@@ -259,7 +275,13 @@ int main(int argc, char** argv)
         }
     }
 
-    if (cli.hasOutputProject() && !cbatch->saveProject(cli.outputProjectFile())) {
+    // After a load error, the later filters did not run, so the CLI keeps the input project as it was.
+    bool const keep_input_project = !load_error.isEmpty() && cli.hasOutputProject() && !cli.projectFile().isEmpty()
+                                    && comparableFilePath(cli.outputProjectFile()) == comparableFilePath(cli.projectFile());
+    if (keep_input_project) {
+        std::cerr << "Note: the CLI did not save the project, because a page failed and the output project is the input project."
+                  << " Give a different file with -o to keep the results of this run." << std::endl;
+    } else if (cli.hasOutputProject() && !cbatch->saveProject(cli.outputProjectFile())) {
         if (json) {
             printRunError(QStringLiteral("cannot write the project file"));
         }
@@ -267,7 +289,9 @@ int main(int argc, char** argv)
     }
 
     if (json) {
-        if (preview_failed) {
+        if (!load_error.isEmpty()) {
+            printRunError(load_error);
+        } else if (preview_failed) {
             printRunError(QStringLiteral("cannot write all previews"));
         } else {
             QJsonObject ev;
@@ -282,7 +306,7 @@ int main(int argc, char** argv)
         }
     }
 
-    if (preview_failed) {
+    if (preview_failed || !load_error.isEmpty()) {
         return 1;
     }
     return 0;

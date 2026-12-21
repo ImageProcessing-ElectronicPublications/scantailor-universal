@@ -18,6 +18,7 @@
 */
 
 #include <cstdlib>
+#include <cstring>
 #include <assert.h>
 #include <iostream>
 #include <tiff.h>
@@ -44,6 +45,15 @@
 #include "settings/TiffCompressionInfo.h"
 
 CommandLine CommandLine::m_globalInstance;
+
+// The same folder can have many spellings, such as "out/", "./out" or a symbolic link.
+static QString
+comparablePath(QString const& path)
+{
+    QFileInfo const info(path);
+    QString const canonical(info.canonicalFilePath());
+    return canonical.isEmpty() ? QDir::cleanPath(info.absoluteFilePath()) : canonical;
+}
 
 void
 CommandLine::set(CommandLine const& cl)
@@ -161,6 +171,13 @@ CommandLine::parseCli(QStringList const& argv)
     bool const has_output_dir_option = std::any_of(argv.begin() + 1, argv.end(), [](QString const& arg) {
         return arg == "--output-dir" || arg.startsWith("--output-dir=");
     });
+    QString output_dir_value;
+    for (int i = 1; i < argv.size(); i++) {
+        if (argv[i].startsWith("--output-dir=")) {
+            output_dir_value = argv[i].mid(int(strlen("--output-dir=")));
+        }
+    }
+    QString const output_dir_path(output_dir_value.isEmpty() ? QString() : comparablePath(output_dir_value));
 
     // skip first argument (scantailor)
     for (int i = 1; i < argv.size(); i++) {
@@ -264,6 +281,11 @@ CommandLine::parseCli(QStringList const& argv)
                     std::cin >> fname;
                     addImage(fname.c_str());
                 }
+            } else if (file.isDir() && !output_dir_path.isEmpty() && comparablePath(argv[i]) == output_dir_path) {
+                // The files in the output directory are results of an earlier run, so they must not become input images.
+                std::cout << "Error: The argument \"" << argv[i].toLocal8Bit().constData()
+                          << "\" is the --output-dir directory; its files are not input images" << std::endl;
+                m_error = true;
             } else if (file.isDir()) {
                 // add all files from given directory as images
                 QDir dir(argv[i]);
@@ -425,7 +447,10 @@ CommandLine::printHelp()
     std::cout << "\t--help, -h" << std::endl;
     std::cout << "\t--verbose, -v" << std::endl;
     std::cout << "\t--json-progress\t\t\t\t-- print one JSON object per line on stdout for each stage and page;" << std::endl;
-    std::cout << "\t\t\t\t\t\t   all other text (also --verbose text) goes to stderr" << std::endl;
+    std::cout << "\t\t\t\t\t\t   all other text (also --verbose text) goes to stderr;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   \"pages\" is the number of pages of the stage in this run, and \"index\" is the" << std::endl;
+    std::cout << "\t\t\t\t\t\t   0-based position of the page in the project pages of that stage;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   when filter 2 splits an image in the run, the later stages count each half." << std::endl;
     std::cout << "\t--language=<cs|de|...>\t-- default: language in settings file or system language if it's missing" << std::endl;
     std::cout << "\t--layout=, -l=<0|1|1.5|2>\t\t-- default: 0" << std::endl;
     std::cout << "\t\t\t  0: auto detect" << std::endl;
@@ -516,11 +541,12 @@ CommandLine::printHelp()
     std::cout << "\t\t\t\t\t\t-- process only these pages; other pages keep their page settings and output files" << std::endl;
     std::cout << "\t\t\t\t\t\t   <file>: image name, or path (relative to the project) when names repeat;" << std::endl;
     std::cout << "\t\t\t\t\t\t   L|R: left or right half of a split image, else all pages of the image;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   when the run includes filter 2, a half selects both halves, because the split can move;" << std::endl;
     std::cout << "\t\t\t\t\t\t   <index>: 0-based page number in the project before this run, or a range like 3-7;" << std::endl;
     std::cout << "\t\t\t\t\t\t   an entry that matches no page, or more than one image, is an error;" << std::endl;
     std::cout << "\t\t\t\t\t\t   project-wide options (deviation limits, page detection box) still apply to all pages" << std::endl;
     std::cout << "\t\t\t\t\t\t   example: --pages=\"0100.jpg:L;0101.jpg;#12\"" << std::endl;
-    std::cout << "\t--render-preview=<directory>\t\t-- after the last filter, write a PNG for each page to the directory:" << std::endl;
+    std::cout << "\t--render-preview=<directory>\t\t-- after the last filter, write a PNG for each page of the run to the directory:" << std::endl;
     std::cout << "\t\t\t\t\t\t   the image after filters 1-3 with the page box and the content box of filter 4" << std::endl;
     std::cout << "\t\t--render-preview-size=<pixels>\t-- maximum length of the long side of a preview; default: 1200" << std::endl;
     std::cout << "\t--output-dir=<dir>\t\t\t-- the same as the output_directory argument; made if missing" << std::endl;

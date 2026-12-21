@@ -58,7 +58,7 @@ SEDM::SEDM(
     int const width = m_size.width();
     int const height = m_size.height();
 
-    m_data.resize((width + 2) * (height + 2), INF_DIST);
+    m_data.resize(static_cast<size_t>(width + 2) * (height + 2), INF_DIST);
     m_stride = width + 2;
     m_pData = &m_data[0] + m_stride + 1;
 
@@ -123,7 +123,7 @@ SEDM::SEDM(ConnectivityMap& cmap)
     int const width = m_size.width();
     int const height = m_size.height();
 
-    m_data.resize((width + 2) * (height + 2), INF_DIST);
+    m_data.resize(static_cast<size_t>(width + 2) * (height + 2), INF_DIST);
     m_stride = width + 2;
     m_pData = &m_data[0] + m_stride + 1;
 

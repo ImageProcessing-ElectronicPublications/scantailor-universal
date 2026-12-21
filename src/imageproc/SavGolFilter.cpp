@@ -200,7 +200,7 @@ QImage savGolFilterGrayToGray(
     // Allocate a 16-byte aligned temporary storage.
     // That may help the compiler to emit efficient SSE code.
     int const temp_stride = (width - shift + 3) & ~3;
-    AlignedArray<float, 4> temp_array(temp_stride * height);
+    AlignedArray<float, 4> temp_array(static_cast<size_t>(temp_stride) * height);
 
     // Horizontal pass.
     src_line = src_data - shift;

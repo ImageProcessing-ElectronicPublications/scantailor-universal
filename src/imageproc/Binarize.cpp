@@ -218,8 +218,8 @@ BinaryImage binarizeWolf(
     int const window_left_half = window_size.width() >> 1;
     int const window_right_half = window_size.width() - window_left_half;
 
-    std::vector<float> means(w * h, 0);
-    std::vector<float> deviations(w * h, 0);
+    std::vector<float> means(static_cast<size_t>(w) * h, 0);
+    std::vector<float> deviations(static_cast<size_t>(w) * h, 0);
 
     long double max_deviation = 1.0;
 

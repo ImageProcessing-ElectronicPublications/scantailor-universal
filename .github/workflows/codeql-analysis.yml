@@ -11,14 +11,13 @@
 #
 name: "CodeQL"
 
+# No pull_request trigger, because each PR waited about 13 minutes for this scan and nobody reads its PR results.
 on:
   push:
     branches: [ master ]
-  pull_request:
-    # The branches below must be a subset of the branches above
-    branches: [ master ]
   schedule:
     - cron: '33 23 * * 5'
+  workflow_dispatch:
 
 jobs:
   analyze:

@@ -191,7 +191,7 @@ Mat<T>::inv() const
 {
     assert(cols == rows);
 
-    T* ident_data = alloc->allocT(rows * cols);
+    T* ident_data = alloc->allocT(static_cast<size_t>(rows) * cols);
     Mat ident(alloc, ident_data, rows, cols);
     int const todo = rows * cols;
     for (int i = 0; i < todo; ++i) {
@@ -210,8 +210,8 @@ Mat<T>::solve(Mat const& b) const
 {
     assert(rows == b.rows);
 
-    T* x_data = alloc->allocT(cols * b.cols);
-    T* tbuffer = alloc->allocT(cols * (b.rows + b.cols));
+    T* x_data = alloc->allocT(static_cast<size_t>(cols) * b.cols);
+    T* tbuffer = alloc->allocT(static_cast<size_t>(cols) * (b.rows + b.cols));
     size_t* pbuffer = alloc->allocP(rows);
     LinearSolver(rows, cols, b.cols).solve(data, x_data, b.data, tbuffer, pbuffer);
 
@@ -233,7 +233,7 @@ Mat<T>::trans() const
         return Mat<T>(alloc, data, cols, rows);
     }
 
-    T* p_trans = alloc->allocT(cols * rows);
+    T* p_trans = alloc->allocT(static_cast<size_t>(cols) * rows);
     transWrite(p_trans);
     return Mat(alloc, p_trans, cols, rows);
 }
@@ -290,7 +290,7 @@ template<typename T>
 Mat<T>
 Mat<T>::operator-() const
 {
-    T* p_res = alloc->allocT(rows * cols);
+    T* p_res = alloc->allocT(static_cast<size_t>(rows) * cols);
     Mat<T> res(alloc, p_res, rows, cols);
 
     int const todo = rows * cols;
@@ -306,7 +306,7 @@ Mat<T> operator+(Mat<T> const& m1, Mat<T> const& m2)
 {
     assert(m1.rows == m2.rows && m1.cols == m2.cols);
 
-    T* p_res = m1.alloc->allocT(m1.rows * m1.cols);
+    T* p_res = m1.alloc->allocT(static_cast<size_t>(m1.rows) * m1.cols);
     Mat<T> res(m1.alloc, p_res, m1.rows, m1.cols);
 
     int const todo = m1.rows * m1.cols;
@@ -322,7 +322,7 @@ Mat<T> operator-(Mat<T> const& m1, Mat<T> const& m2)
 {
     assert(m1.rows == m2.rows && m1.cols == m2.cols);
 
-    T* p_res = m1.alloc->allocT(m1.rows * m1.cols);
+    T* p_res = m1.alloc->allocT(static_cast<size_t>(m1.rows) * m1.cols);
     Mat<T> res(m1.alloc, p_res, m1.rows, m1.cols);
 
     int const todo = m1.rows * m1.cols;
@@ -338,7 +338,7 @@ Mat<T> operator*(Mat<T> const& m1, Mat<T> const& m2)
 {
     assert(m1.cols == m2.rows);
 
-    T* p_res = m1.alloc->allocT(m1.rows * m2.cols);
+    T* p_res = m1.alloc->allocT(static_cast<size_t>(m1.rows) * m2.cols);
     Mat<T> res(m1.alloc, p_res, m1.rows, m2.cols);
 
     for (int rcol = 0; rcol < res.cols; ++rcol) {
@@ -362,7 +362,7 @@ Mat<T> operator*(Mat<T> const& m1, Mat<T> const& m2)
 template<typename T>
 Mat<T> operator*(T scalar, Mat<T> const& m)
 {
-    T* p_res = m.alloc->allocT(m.rows * m.cols);
+    T* p_res = m.alloc->allocT(static_cast<size_t>(m.rows) * m.cols);
     Mat<T> res(m.alloc, p_res, m.rows, m.cols);
 
     int const todo = m.rows * m.cols;

@@ -148,6 +148,32 @@ static QImage rgbToGrayscale(QImage const& src)
     return dst;
 }
 
+static QImage gray8ToGrayscale(QImage const& src)
+{
+    int const width = src.width();
+    int const height = src.height();
+
+    QImage dst(width, height, QImage::Format_Indexed8);
+    dst.setColorTable(createGrayscalePalette());
+    if (width > 0 && height > 0 && dst.isNull()) {
+        throw std::bad_alloc();
+    }
+
+    int const dst_bpl = dst.bytesPerLine();
+    uint8_t* const dst_data = dst.bits();
+
+    // Copy the lines as they are, because qGray() of a gray pixel gives the same gray level.
+    #pragma omp parallel for
+    for (int y = 0; y < height; ++y) {
+        memcpy(dst_data + y * dst_bpl, src.constScanLine(y), width);
+    }
+
+    dst.setDotsPerMeterX(src.dotsPerMeterX());
+    dst.setDotsPerMeterY(src.dotsPerMeterY());
+
+    return dst;
+}
+
 static QImage anyToGrayscale(QImage const& src)
 {
     int const width = src.width();
@@ -207,6 +233,8 @@ QImage toGrayscale(QImage const& src)
     case QImage::Format_ARGB32:
     case QImage::Format_ARGB32_Premultiplied:
         return rgbToGrayscale(src);
+    case QImage::Format_Grayscale8:
+        return gray8ToGrayscale(src);
     case QImage::Format_Indexed8:
         if (src.isGrayscale()) {
             if (src.colorCount() == 256) {

@@ -26,6 +26,11 @@
 #include <QtGlobal>
 #include <stdexcept>
 #include <new>
+#include <vector>
+#include <stddef.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <stdint.h>
 #include <assert.h>
 
@@ -71,6 +76,89 @@ Kernel::convolve(uint8_t* dst, uint8_t const* src_top_left, int src_bpl) const
 
     int const val = static_cast<int>(sum);
     *dst = static_cast<uint8_t>(qBound(0, val, 255));
+}
+
+// Two fixed blocks of 8 let GCC at -O2 keep the sums in four registers.
+int const kHalfBlock = 8;
+
+// Each output adds its terms in the same order as a serial loop, so the result does not change.
+template<typename T>
+void weightedSums(
+    float* out, int n, T const* src, ptrdiff_t step,
+    float const* k, int nk, float init)
+{
+    int i = 0;
+    for (; i + 2 * kHalfBlock <= n; i += 2 * kHalfBlock) {
+        float lo[kHalfBlock];
+        float hi[kHalfBlock];
+        for (int b = 0; b < kHalfBlock; ++b) {
+            lo[b] = init;
+            hi[b] = init;
+        }
+        T const* p = src + i;
+        for (int j = 0; j < nk; ++j, p += step) {
+            float const kj = k[j];
+            for (int b = 0; b < kHalfBlock; ++b) {
+                lo[b] += p[b] * kj;
+            }
+            for (int b = 0; b < kHalfBlock; ++b) {
+                hi[b] += p[kHalfBlock + b] * kj;
+            }
+        }
+        for (int b = 0; b < kHalfBlock; ++b) {
+            out[i + b] = lo[b];
+            out[i + kHalfBlock + b] = hi[b];
+        }
+    }
+    for (; i < n; ++i) {
+        float sum = init;
+        T const* p = src + i;
+        for (int j = 0; j < nk; ++j, p += step) {
+            sum += p[0] * k[j];
+        }
+        out[i] = sum;
+    }
+}
+
+void storeClamped(uint8_t* dst, float const* sums, int n)
+{
+    for (int i = 0; i < n; ++i) {
+        int const val = static_cast<int>(sums[i]);
+        dst[i] = static_cast<uint8_t>(qBound(0, val, 255));
+    }
+}
+
+// Same sums as Kernel::convolve for n neighbour outputs, in the same order of additions.
+void convolveRun(
+    uint8_t* dst, int n, uint8_t const* src_top_left, int src_bpl,
+    SavGolKernel const& kernel, float* sums)
+{
+    int const w = kernel.width();
+    int const h = kernel.height();
+    float const* k = kernel.data();
+    for (int i = 0; i < n; ++i) {
+        sums[i] = 0.5f;
+    }
+    for (int y = 0; y < h; ++y) {
+        uint8_t const* p_src = src_top_left + y * src_bpl;
+        for (int x = 0; x < w; ++x) {
+            float const kx = k[y * w + x];
+            uint8_t const* p = p_src + x;
+            for (int i = 0; i < n; ++i) {
+                sums[i] += p[i] * kx;
+            }
+        }
+    }
+    storeClamped(dst, sums, n);
+}
+
+float* threadBuffer(std::vector<float>& buffers, int const width)
+{
+#ifdef _OPENMP
+    return buffers.data() + static_cast<size_t>(width) * omp_get_thread_num();
+#else
+    return buffers.data();
+#endif
 }
 
 QImage savGolFilterGrayToGray(
@@ -145,6 +233,8 @@ QImage savGolFilterGrayToGray(
         }
     }
 
+    std::vector<float> edge_sums(width);
+
     // Top area between two corners.
     k_origin.setX(k_center.x());
     src_line = src_data - k_left;
@@ -152,9 +242,7 @@ QImage savGolFilterGrayToGray(
         uint8_t* dst_line = dst_data + y * dst_bpl;
         k_origin.setY(y);
         kernel.recalcForOrigin(k_origin);
-        for (int x = k_left; x < width - k_right; ++x) {
-            kernel.convolve(dst_line + x, src_line + x, src_bpl);
-        }
+        convolveRun(dst_line + k_left, width - k_right - k_left, src_line + k_left, src_bpl, kernel, edge_sums.data());
     }
 
     // Top-right corner.
@@ -202,40 +290,42 @@ QImage savGolFilterGrayToGray(
     int const temp_stride = (width - shift + 3) & ~3;
     AlignedArray<float, 4> temp_array(static_cast<size_t>(temp_stride) * height);
 
-    // Horizontal pass.
-    src_line = src_data - shift;
-    float* temp_line = temp_array.data() - shift;
-    #pragma omp parallel for schedule(static) shared(temp_array, temp_line, src_line)
-    for (int y = 0; y < height; ++y) {
-        float* tmp_ = temp_line + y * temp_stride;
-        uint8_t const* src_ = src_line + y * src_bpl;
-        for (int i = shift; i < width; ++i) {
-            float sum = 0.0f;
+    int const temp_width = width - shift;
+    float const* const hor_k = hor_kernel.data();
+    float const* const vert_k = vert_kernel.data();
 
-            uint8_t const* src = src_ + i;
-            for (int j = 0; j < kw; ++j) {
-                sum += src[j] * hor_kernel[j];
+#ifdef _OPENMP
+    int const num_buffers = omp_get_max_threads();
+#else
+    int const num_buffers = 1;
+#endif
+    // Allocate the buffers here, because a bad_alloc in a parallel region ends the program.
+    std::vector<float> thread_buffers(static_cast<size_t>(width) * num_buffers);
+
+    // Horizontal pass.
+    #pragma omp parallel
+    {
+        // The loop converts each source pixel to float once, not once for each kernel tap.
+        float* const line = threadBuffer(thread_buffers, width);
+        #pragma omp for schedule(static)
+        for (int y = 0; y < height; ++y) {
+            uint8_t const* src = src_data + y * src_bpl;
+            for (int x = 0; x < width; ++x) {
+                line[x] = src[x];
             }
-            tmp_[i] = sum;
+            weightedSums(temp_array.data() + y * temp_stride, temp_width, line, 1, hor_k, kw, 0.0f);
         }
     }
 
     // Vertical pass.
-    uint8_t* dst_line_base = dst_data + k_top * dst_bpl + k_left - shift;
-    temp_line = temp_array.data() - shift;
-    #pragma omp parallel for schedule(static) shared(temp_array, temp_line, dst_line_base)
-    for (int y = k_top; y < height - k_bottom; ++y) {
-        float* tmp_ = temp_line + (y - k_top) * temp_stride;
-        uint8_t* dst_ = dst_line_base + (y - k_top) * dst_bpl;
-        for (int i = shift; i < width; ++i) {
-            float sum = 0.0f;
-
-            float* tmp = tmp_ + i;
-            for (int j = 0; j < kh; ++j, tmp += temp_stride) {
-                sum += *tmp * vert_kernel[j];
-            }
-            int const val = static_cast<int>(sum);
-            dst_[i] = static_cast<uint8_t>(qBound(0, val, 255));
+    #pragma omp parallel
+    {
+        float* const sums = threadBuffer(thread_buffers, width);
+        #pragma omp for schedule(static)
+        for (int y = k_top; y < height - k_bottom; ++y) {
+            float const* tmp = temp_array.data() + (y - k_top) * temp_stride;
+            weightedSums(sums, temp_width, tmp, temp_stride, vert_k, kh, 0.0f);
+            storeClamped(dst_data + y * dst_bpl + k_left, sums, temp_width);
         }
     }
 #endif
@@ -290,9 +380,7 @@ QImage savGolFilterGrayToGray(
         k_origin.setY(k_center.y() + y - (height - k_bottom - 1));
         uint8_t* dst_line = dst_data + dst_bpl * (height - k_bottom) + (y - height + k_bottom) * dst_bpl;
         kernel.recalcForOrigin(k_origin);
-        for (int x = k_left; x < width - k_right; ++x) {
-            kernel.convolve(dst_line + x, src_line + x, src_bpl);
-        }
+        convolveRun(dst_line + k_left, width - k_right - k_left, src_line + k_left, src_bpl, kernel, edge_sums.data());
     }
 
     // Bottom-right corner.

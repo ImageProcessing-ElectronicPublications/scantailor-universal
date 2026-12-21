@@ -1375,12 +1375,12 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
     IntrusivePtr<output::Filter> output = m_ptrStages->outputFilter();
     CommandLine const& cli = CommandLine::get();
 
-    // The CLI does not save these values, because they would change the settings of the GUI.
+    // The project keeps these values, so a later run and the GUI do not write the pages again, and the settings file stays the same.
     if (cli.hasTiffCompressionBW()) {
-        GlobalStaticSettings::setTiffCompressionBW(cli.getTiffCompressionBW(), false);
+        output->getSettings()->setTiffCompressionBW(cli.getTiffCompressionBW());
     }
     if (cli.hasTiffCompressionColor()) {
-        GlobalStaticSettings::setTiffCompressionColor(cli.getTiffCompressionColor(), false);
+        output->getSettings()->setTiffCompressionColor(cli.getTiffCompressionColor());
     }
 
     for (PageId const& page : allPages) {

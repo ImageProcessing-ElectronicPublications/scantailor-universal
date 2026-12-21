@@ -29,6 +29,8 @@
 #include <tiff.h>
 #include <QResource>
 #include "settings/ini_keys.h"
+#include "settings/globalstaticsettings.h"
+#include "settings/TiffCompressionInfo.h"
 #include <QRegularExpression>
 
 namespace output
@@ -37,7 +39,10 @@ namespace output
 Settings::Settings()
     :   m_defaultPictureZoneProps(initialPictureZoneProps()),
         m_defaultFillZoneProps(initialFillZoneProps()),
-        m_compression(COMPRESSION_LZW)
+        m_tiffCompressionBWId(COMPRESSION_LZW),
+        m_tiffCompressionColorId(COMPRESSION_LZW),
+        m_tiffCompressionBWUsable(false),
+        m_tiffCompressionColorUsable(false)
 {
 }
 
@@ -56,6 +61,8 @@ Settings::clear()
     m_perPageOutputParams.clear();
     m_perPagePictureZones.clear();
     m_perPageFillZones.clear();
+    m_tiffCompressionBW.clear();
+    m_tiffCompressionColor.clear();
 }
 
 void
@@ -348,6 +355,111 @@ Settings::setDefaultFillZoneProperties(PropertySet const& props)
 {
     QMutexLocker const locker(&m_mutex);
     m_defaultFillZoneProps = props;
+}
+
+// The worker threads read the ids, so the setters find them once and the threads do not read the shared table.
+static int
+tiffCompressionId(QString const& name)
+{
+    return TiffCompressions::contains(name) ? TiffCompressions::info(name).id : COMPRESSION_LZW;
+}
+
+QString
+Settings::knownTiffCompressionName(QString const& name)
+{
+    for (auto it = TiffCompressions::constBegin(); it != TiffCompressions::constEnd(); ++it) {
+        if (it.key().compare(name, Qt::CaseInsensitive) == 0) {
+            return it.key();
+        }
+    }
+    return QString();
+}
+
+// A project value that this build cannot use gives the application value, which keeps the old behaviour of the settings file exactly.
+static void
+effectiveTiffCompression(QString const& project_name, int project_id, bool project_usable,
+                         QString const& ini_name, int ini_id, QString& name, int& id)
+{
+    if (!project_name.isEmpty() && project_usable) {
+        name = project_name;
+        id = project_id;
+    } else {
+        name = ini_name;
+        id = ini_id;
+    }
+}
+
+Settings::TiffCompression
+Settings::tiffCompression() const
+{
+    QMutexLocker const locker(&m_mutex);
+
+    TiffCompression res;
+    effectiveTiffCompression(m_tiffCompressionBW, m_tiffCompressionBWId, m_tiffCompressionBWUsable,
+                             GlobalStaticSettings::m_tiff_compr_method_bw, GlobalStaticSettings::m_tiff_compression_bw_id,
+                             res.bwName, res.bwId);
+    effectiveTiffCompression(m_tiffCompressionColor, m_tiffCompressionColorId, m_tiffCompressionColorUsable,
+                             GlobalStaticSettings::m_tiff_compr_method_color, GlobalStaticSettings::m_tiff_compression_color_id,
+                             res.colorName, res.colorId);
+    return res;
+}
+
+QString
+Settings::storedTiffCompressionBW() const
+{
+    QMutexLocker const locker(&m_mutex);
+    return m_tiffCompressionBW;
+}
+
+QString
+Settings::storedTiffCompressionColor() const
+{
+    QMutexLocker const locker(&m_mutex);
+    return m_tiffCompressionColor;
+}
+
+void
+Settings::setTiffCompressionBW(QString const& name)
+{
+    if (!name.isEmpty() && !TiffCompressions::fitsImageType(name, false)) {
+        return;
+    }
+    int const id = tiffCompressionId(name);
+    bool const usable = TiffCompressions::canUse(name, false);
+    QMutexLocker const locker(&m_mutex);
+    m_tiffCompressionBW = name;
+    m_tiffCompressionBWId = id;
+    m_tiffCompressionBWUsable = usable;
+}
+
+void
+Settings::setTiffCompressionColor(QString const& name)
+{
+    if (!name.isEmpty() && !TiffCompressions::fitsImageType(name, true)) {
+        return;
+    }
+    int const id = tiffCompressionId(name);
+    bool const usable = TiffCompressions::canUse(name, true);
+    QMutexLocker const locker(&m_mutex);
+    m_tiffCompressionColor = name;
+    m_tiffCompressionColorId = id;
+    m_tiffCompressionColorUsable = usable;
+}
+
+void
+Settings::loadTiffCompression(QString const& bw_name, QString const& color_name)
+{
+    int const bw_id = tiffCompressionId(bw_name);
+    int const color_id = tiffCompressionId(color_name);
+    bool const bw_usable = TiffCompressions::canUse(bw_name, false);
+    bool const color_usable = TiffCompressions::canUse(color_name, true);
+    QMutexLocker const locker(&m_mutex);
+    m_tiffCompressionBW = bw_name;
+    m_tiffCompressionBWId = bw_id;
+    m_tiffCompressionBWUsable = bw_usable;
+    m_tiffCompressionColor = color_name;
+    m_tiffCompressionColorId = color_id;
+    m_tiffCompressionColorUsable = color_usable;
 }
 
 PropertySet

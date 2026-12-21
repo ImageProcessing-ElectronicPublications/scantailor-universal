@@ -136,6 +136,11 @@ public:
         m_projectFileWatcher.rememberFileContent(m_projectFile);
     }
 
+    // The settings dialog shows the TIFF compression of the open project, because it has priority over the dialog values.
+    bool projectTiffCompression(QString* bw_name, QString* color_name) const;
+
+    void clearProjectTiffCompression();
+
 public slots:
     void openProject(QString const& project_file);
 

@@ -187,8 +187,141 @@ static void deviceUnmap(thandle_t, tdata_t, toff_t)
     // Not implemented.
 }
 
+namespace
+{
+
+struct MemoryStream {
+    std::vector<char> data;
+    toff_t pos = 0;
+};
+
+tsize_t memoryRead(thandle_t context, tdata_t data, tsize_t size)
+{
+    MemoryStream* s = static_cast<MemoryStream*>(context);
+    if (size <= 0 || s->pos >= s->data.size()) {
+        return 0;
+    }
+    tsize_t const n = tsize_t(std::min<toff_t>(s->data.size() - s->pos, toff_t(size)));
+    memcpy(data, s->data.data() + s->pos, size_t(n));
+    s->pos += toff_t(n);
+    return n;
+}
+
+tsize_t memoryWrite(thandle_t context, tdata_t data, tsize_t size)
+{
+    MemoryStream* s = static_cast<MemoryStream*>(context);
+    // An empty write must not index the buffer, because the position can be at its end.
+    if (size <= 0) {
+        return 0;
+    }
+    if (s->pos + toff_t(size) > s->data.size()) {
+        s->data.resize(size_t(s->pos + toff_t(size)));
+    }
+    memcpy(s->data.data() + s->pos, data, size_t(size));
+    s->pos += toff_t(size);
+    return size;
+}
+
+toff_t memorySeek(thandle_t context, toff_t offset, int whence)
+{
+    MemoryStream* s = static_cast<MemoryStream*>(context);
+    switch (whence) {
+    case SEEK_SET:
+        s->pos = offset;
+        break;
+    case SEEK_CUR:
+        s->pos += offset;
+        break;
+    case SEEK_END:
+        s->pos = s->data.size() + offset;
+        break;
+    }
+    return s->pos;
+}
+
+int memoryClose(thandle_t)
+{
+    return 0;
+}
+
+toff_t memorySize(thandle_t context)
+{
+    return static_cast<MemoryStream*>(context)->data.size();
+}
+
+int memoryMap(thandle_t, tdata_t*, toff_t*)
+{
+    return 0;
+}
+
+void memoryUnmap(thandle_t, tdata_t, toff_t)
+{
+}
+
+bool
+probeCompression(int compression, uint16 bits_per_sample, uint16 samples_per_pixel, uint16 photometric)
+{
+    MemoryStream stream;
+    TIFF* tif = TIFFClientOpen("probe", "w", &stream, &memoryRead, &memoryWrite, &memorySeek,
+                               &memoryClose, &memorySize, &memoryMap, &memoryUnmap);
+    if (!tif) {
+        return false;
+    }
+    int const size = 16;
+    bool ok = TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, uint32(size))
+              && TIFFSetField(tif, TIFFTAG_IMAGELENGTH, uint32(size))
+              && TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, samples_per_pixel)
+              && TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bits_per_sample)
+              && TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, photometric)
+              && TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG)
+              && TIFFSetField(tif, TIFFTAG_COMPRESSION, uint16(compression));
+    std::vector<uint8_t> line((size * bits_per_sample * samples_per_pixel + 7) / 8, 0x55);
+    for (int y = 0; ok && y < size; ++y) {
+        ok = TIFFWriteScanline(tif, &line[0], uint32(y)) != -1;
+    }
+    ok = ok && TIFFFlush(tif) == 1;
+    TIFFClose(tif);
+    return ok;
+}
+
+} // anonymous namespace
+
+bool
+TiffWriter::canWriteCompression(int compression, bool bitonal)
+{
+    // The writer uses LZW for a method that does not fit the image, so such a method is not available for this image type.
+    if (compressionForImage(compression, bitonal, false) != uint16(compression)) {
+        return false;
+    }
+    if (bitonal) {
+        return probeCompression(compression, 1, 1, PHOTOMETRIC_MINISWHITE);
+    }
+    return probeCompression(compression, 8, 3, PHOTOMETRIC_RGB) && probeCompression(compression, 8, 1, PHOTOMETRIC_MINISBLACK);
+}
+
 bool
 TiffWriter::writeImage(QString const& file_path, QImage const& image, bool multipage, int page_no, QString* compression_used)
+{
+    bool bw_used = false;
+    bool const res = writeFile(file_path, image, multipage, page_no, GlobalStaticSettings::m_tiff_compression_bw_id,
+                               GlobalStaticSettings::m_tiff_compression_color_id, &bw_used);
+    if (compression_used) {
+        *compression_used = bw_used ? GlobalStaticSettings::m_tiff_compr_method_bw
+                            : GlobalStaticSettings::m_tiff_compr_method_color;
+    }
+    return res;
+}
+
+bool
+TiffWriter::writeImage(QString const& file_path, QImage const& image, int compression_bw, int compression_color,
+                       bool multipage, int page_no)
+{
+    return writeFile(file_path, image, multipage, page_no, compression_bw, compression_color, nullptr);
+}
+
+bool
+TiffWriter::writeFile(QString const& file_path, QImage const& image, bool multipage, int page_no,
+                      int compression_bw, int compression_color, bool* bw_used)
 {
     if (image.isNull()) {
         return false;
@@ -204,7 +337,7 @@ TiffWriter::writeImage(QString const& file_path, QImage const& image, bool multi
         return false;
     }
 
-    if (!writeImage(file, image, multipage, page_no, compression_used)) {
+    if (!writeImage(file, image, multipage, page_no, compression_bw, compression_color, bw_used)) {
         file.remove();
         return false;
     }
@@ -213,7 +346,8 @@ TiffWriter::writeImage(QString const& file_path, QImage const& image, bool multi
 }
 
 bool
-TiffWriter::writeImage(QIODevice& device, QImage const& image, bool multipage, int page_no, QString* compression_used)
+TiffWriter::writeImage(QIODevice& device, QImage const& image, bool multipage, int page_no,
+                       int compression_bw, int compression_color, bool* bw_used)
 {
     if (image.isNull()) {
         return false;
@@ -254,10 +388,7 @@ TiffWriter::writeImage(QIODevice& device, QImage const& image, bool multipage, i
 
     CommandLine const& cli = CommandLine::get();
 
-    int compression = GlobalStaticSettings::m_tiff_compression_color_id;
-    if (compression_used) {
-        *compression_used = GlobalStaticSettings::m_tiff_compr_method_color;
-    }
+    int compression = compression_color;
 
     if (! cli.hasTiffForceRGB()) {
         if (cli.hasTiffForceGrayscale()) {
@@ -266,9 +397,9 @@ TiffWriter::writeImage(QIODevice& device, QImage const& image, bool multipage, i
         switch (image.format()) {
         case QImage::Format_Mono:
         case QImage::Format_MonoLSB: {
-            compression = GlobalStaticSettings::m_tiff_compression_bw_id;
-            if (compression_used) {
-                *compression_used = GlobalStaticSettings::m_tiff_compr_method_bw;
+            compression = compression_bw;
+            if (bw_used) {
+                *bw_used = true;
             }
             return writeBitonalOrIndexed8Image(tif, image, multipage, compression);
         }

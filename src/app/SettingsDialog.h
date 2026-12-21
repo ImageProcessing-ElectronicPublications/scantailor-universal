@@ -178,8 +178,13 @@ private:
     void storeSettingsTreeState(QTreeWidget* treeWidget);
     void setupPictureShapeComboBox();
     void updateMarginsDisplay();
+    void updateProjectTiffNote();
 private:
     Ui::SettingsDialog ui;
+    QLabel* m_projectTiffNote;
+    QPushButton* m_useSettingsForProject;
+    // The button only marks the change, so that Cancel keeps the project values.
+    bool m_clearProjectTiffCompression;
     QSettings m_settings;
     QSettings::SettingsMap m_oldSettings;
     bool m_accepted;

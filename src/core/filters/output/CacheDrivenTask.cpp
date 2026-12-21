@@ -91,12 +91,13 @@ CacheDrivenTask::process(
                 params.outputDpi(), params.colorParams(), params.despeckleLevel(),
                 new_xform, content_rect_phys
             );
+            Settings::TiffCompression const tiff_compression(m_ptrSettings->tiffCompression());
             OutputImageParams new_output_image_params(
                 generator.outputImageSize(), generator.outputContentRect(),
                 new_xform, params.outputDpi(), params.colorParams(),
                 params.dewarpingMode(), params.distortionModel(),
                 params.depthPerception(), params.despeckleLevel(),
-                GlobalStaticSettings::m_tiff_compr_method_bw, GlobalStaticSettings::m_tiff_compr_method_color
+                tiff_compression.bwName, tiff_compression.colorName
             );
             new_output_image_params.setBlackOnWhite(params.isBlackOnWhite());
             new_output_image_params.setOutputRotation(params.outputRotation());

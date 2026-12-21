@@ -446,6 +446,32 @@ MainWindow::settingsChanged()
     invalidateAllThumbnails();
 }
 
+bool
+MainWindow::projectTiffCompression(QString* bw_name, QString* color_name) const
+{
+    if (!isProjectLoaded()) {
+        return false;
+    }
+    output::Settings const* settings = m_ptrStages->outputFilter()->getSettings();
+    *bw_name = settings->storedTiffCompressionBW();
+    *color_name = settings->storedTiffCompressionColor();
+    return !bw_name->isEmpty() || !color_name->isEmpty();
+}
+
+void
+MainWindow::clearProjectTiffCompression()
+{
+    if (!isProjectLoaded()) {
+        return;
+    }
+    output::Settings* settings = m_ptrStages->outputFilter()->getSettings();
+    settings->setTiffCompressionBW(QString());
+    settings->setTiffCompressionColor(QString());
+    // The pages now compare with the application settings, so the thumbnails must show which pages need a new output.
+    updateMainArea();
+    invalidateAllThumbnails();
+}
+
 PageSequence
 MainWindow::allPages() const
 {
@@ -2234,6 +2260,10 @@ MainWindow::ExportOutput(exporting::ExportSettings settings)
     m_p_export_dialog->setCount(outpaths_vector.size());
 
     // exporting pages
+
+    output::Settings::TiffCompression const tiff_compression(m_ptrStages->outputFilter()->getSettings()->tiffCompression());
+    settings.tiff_compression_bw = tiff_compression.bwId;
+    settings.tiff_compression_color = tiff_compression.colorId;
 
     m_p_export_thread = new exporting::ExportThread(settings,
                                                     outpaths_vector,

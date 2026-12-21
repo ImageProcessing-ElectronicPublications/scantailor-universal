@@ -54,7 +54,7 @@ ConnectivityMap::ConnectivityMap(QSize const& size)
     int const width = m_size.width();
     int const height = m_size.height();
 
-    m_data.resize((width + 2) * (height + 2), 0);
+    m_data.resize(static_cast<size_t>(width + 2) * (height + 2), 0);
     m_stride = width + 2;
     m_pData = &m_data[0] + 1 + m_stride;
 }
@@ -73,7 +73,7 @@ ConnectivityMap::ConnectivityMap(
     int const width = m_size.width();
     int const height = m_size.height();
 
-    m_data.resize((width + 2) * (height + 2), BACKGROUND);
+    m_data.resize(static_cast<size_t>(width + 2) * (height + 2), BACKGROUND);
     m_stride = width + 2;
     m_pData = &m_data[0] + 1 + m_stride;
 
@@ -119,7 +119,7 @@ ConnectivityMap::ConnectivityMap(InfluenceMap const& imap)
         return;
     }
 
-    m_data.resize((m_size.width() + 2) * (m_size.height() + 2));
+    m_data.resize(static_cast<size_t>(m_size.width() + 2) * (m_size.height() + 2));
     copyFromInfluenceMap(imap);
 }
 
@@ -248,7 +248,7 @@ ConnectivityMap::copyFromInfluenceMap(InfluenceMap const& imap)
 
     uint32_t* dst = &m_data[0];
     InfluenceMap::Cell const* src = imap.paddedData();
-    for (int todo = width * height; todo > 0; --todo) {
+    for (size_t todo = static_cast<size_t>(width) * height; todo > 0; --todo) {
         *dst = src->label;
         ++dst;
         ++src;

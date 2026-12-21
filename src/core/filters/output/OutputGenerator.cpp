@@ -2383,7 +2383,7 @@ OutputGenerator::hitMissReplaceAllDirections(
 {
     hitMissReplaceInPlace(img, WHITE, pattern, pattern_width, pattern_height);
 
-    std::vector<char> pattern_data(pattern_width * pattern_height, ' ');
+    std::vector<char> pattern_data(static_cast<size_t>(pattern_width) * pattern_height, ' ');
     char* const new_pattern = &pattern_data[0];
 
     // Rotate 90 degrees clockwise.

@@ -104,7 +104,7 @@ BinaryImage::BinaryImage(int const width, int const height)
         m_wpl((width + 31) / 32)
 {
     if (m_width > 0 && m_height > 0) {
-        m_pData = SharedData::create(m_height * m_wpl);
+        m_pData = SharedData::create(static_cast<size_t>(m_height) * m_wpl);
     } else {
         throw std::invalid_argument("BinaryImage dimensions are wrong");
     }
@@ -116,7 +116,7 @@ BinaryImage::BinaryImage(QSize const size)
         m_wpl((size.width() + 31) / 32)
 {
     if (m_width > 0 && m_height > 0) {
-        m_pData = SharedData::create(m_height * m_wpl);
+        m_pData = SharedData::create(static_cast<size_t>(m_height) * m_wpl);
     } else {
         throw std::invalid_argument("BinaryImage dimensions are wrong");
     }
@@ -128,7 +128,7 @@ BinaryImage::BinaryImage(int const width, int const height, BWColor const color)
         m_wpl((width + 31) / 32)
 {
     if (m_width > 0 && m_height > 0) {
-        m_pData = SharedData::create(m_height * m_wpl);
+        m_pData = SharedData::create(static_cast<size_t>(m_height) * m_wpl);
     } else {
         throw std::invalid_argument("BinaryImage dimensions are wrong");
     }
@@ -141,7 +141,7 @@ BinaryImage::BinaryImage(QSize const size, BWColor const color)
         m_wpl((size.width() + 31) / 32)
 {
     if (m_width > 0 && m_height > 0) {
-        m_pData = SharedData::create(m_height * m_wpl);
+        m_pData = SharedData::create(static_cast<size_t>(m_height) * m_wpl);
     } else {
         throw std::invalid_argument("BinaryImage dimensions are wrong");
     }
@@ -272,7 +272,7 @@ BinaryImage::invert()
         return;
     }
 
-    size_t const num_words = m_height * m_wpl;
+    size_t const num_words = static_cast<size_t>(m_height) * m_wpl;
 
     assert(m_pData);
     if (!m_pData->isShared()) {
@@ -302,7 +302,7 @@ BinaryImage::inverted() const
         return BinaryImage();
     }
 
-    size_t const num_words = m_height * m_wpl;
+    size_t const num_words = static_cast<size_t>(m_height) * m_wpl;
     SharedData* new_data = SharedData::create(num_words);
 
     uint32_t const* src_data = m_pData->data();
@@ -322,7 +322,7 @@ BinaryImage::fill(BWColor const color)
     }
 
     int const pattern = (color == BLACK) ? ~0 : 0;
-    memset(data(), pattern, m_height * m_wpl * 4);
+    memset(data(), pattern, static_cast<size_t>(m_height) * m_wpl * 4);
 }
 
 void
@@ -356,7 +356,7 @@ BinaryImage::fillExcept(QRect const& rect, BWColor const color)
     uint32_t* const data = this->data(); // this will call copyIfShared()
 
     if (bounded_rect.top() > 0) {
-        memset(data, pattern, bounded_rect.top() * m_wpl * 4);
+        memset(data, pattern, static_cast<size_t>(bounded_rect.top()) * m_wpl * 4);
     }
 
     int y_top = bounded_rect.top();
@@ -379,7 +379,7 @@ BinaryImage::fillExcept(QRect const& rect, BWColor const color)
 
     y_top = bounded_rect.top() + bounded_rect.height();
     if (y_top < m_height) {
-        memset(data + y_top * m_wpl, pattern, (m_height - y_top) * m_wpl * 4);
+        memset(data + y_top * m_wpl, pattern, static_cast<size_t>(m_height - y_top) * m_wpl * 4);
     }
 }
 
@@ -890,7 +890,7 @@ BinaryImage::copyIfShared()
         return;
     }
 
-    size_t const num_words = m_height * m_wpl;
+    size_t const num_words = static_cast<size_t>(m_height) * m_wpl;
     SharedData* new_data = SharedData::create(num_words);
     memcpy(new_data->data(), m_pData->data(), num_words * 4);
     m_pData->unref();
@@ -903,7 +903,7 @@ BinaryImage::fillRectImpl(uint32_t* const data, QRect const& rect, BWColor const
     uint32_t const pattern = (color == BLACK) ? ~uint32_t(0) : 0;
 
     if (rect.x() == 0 && rect.width() == m_width) {
-        memset(data + rect.y() * m_wpl, pattern, rect.height() * m_wpl * 4);
+        memset(data + rect.y() * m_wpl, pattern, static_cast<size_t>(rect.height()) * m_wpl * 4);
         return;
     }
 

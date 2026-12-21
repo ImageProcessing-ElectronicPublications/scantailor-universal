@@ -73,7 +73,7 @@ SavGolKernel::SavGolKernel(
     AlignedArray<float, 4>(m_numDataPoints).swap(m_kernel);
 
     // Prepare equations.
-    m_equations.reserve(m_numTerms * m_numDataPoints);
+    m_equations.reserve(static_cast<size_t>(m_numTerms) * m_numDataPoints);
     for (int y = 1; y <= m_height; ++y) {
         for (int x = 1; x <= m_width; ++x) {
             double pow1 = 1.0;

@@ -133,7 +133,9 @@ private slots:
 
     void thresholdMethodChanged(int idx);
 
-    void thresholdWindowSizeChanged(int value);
+    void thresholdManualToggled(bool checked);
+
+    void thresholdRadiusChanged(int value);
 
     void thresholdCoefChanged(double value);
 

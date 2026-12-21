@@ -70,9 +70,8 @@ OptionsWidget::OptionsWidget(
     thresholdMethodSelector->addItem(tr("Window"), T_WINDOW);
     thresholdMethodSelector->addItem(tr("Bradley"), T_BRADLEY);
     thresholdMethodSelector->addItem(tr("Grad"), T_GRAD);
-    thresholdMethodSelector->addItem(tr("EdgePlus"), T_EDGEPLUS);
-    thresholdMethodSelector->addItem(tr("BlurDiv"), T_BLURDIV);
     thresholdMethodSelector->addItem(tr("EdgeDiv"), T_EDGEDIV);
+
     grayscaleFirstSelector->addItem(tr("Off"), GRAYSCALE_FIRST_OFF);
     grayscaleFirstSelector->addItem(tr("On"), GRAYSCALE_FIRST_ON);
     grayscaleFirstSelector->addItem(tr("Auto"), GRAYSCALE_FIRST_AUTO);
@@ -162,6 +161,11 @@ OptionsWidget::OptionsWidget(
     );
 
     connect(
+        thresholdManualGroup, SIGNAL(clicked(bool)),
+        this, SLOT(thresholdManualToggled(bool))
+    );
+
+    connect(
         thresholdSlider, &QSlider::sliderReleased,
         this, &OptionsWidget::on_thresholdSlider_valueChanged
     );
@@ -172,8 +176,8 @@ OptionsWidget::OptionsWidget(
     );
 
    connect(
-        thresholdWindowSize, SIGNAL(valueChanged(int)),
-        this, SLOT(thresholdWindowSizeChanged(int))
+        thresholdRadius, SIGNAL(valueChanged(int)),
+        this, SLOT(thresholdRadiusChanged(int))
     );
     connect(
         thresholdCoef, SIGNAL(valueChanged(double)),
@@ -316,9 +320,37 @@ OptionsWidget::thresholdMethodChanged(int idx)
 }
 
 void
-OptionsWidget::thresholdWindowSizeChanged(int value) {
+OptionsWidget::thresholdManualToggled(bool const checked)
+{
     BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
-    blackWhiteOptions.setThresholdWindowSize(value);
+    if (blackWhiteOptions.getThresholdManual() == checked)
+    {
+        // Didn't change.
+        return;
+    }
+    blackWhiteOptions.setThresholdManual(checked);
+    thresholdRadius->setEnabled( false );
+    thresholdCoef->setEnabled( false );
+    if (!checked)
+    {
+        int const defRadius = blackWhiteOptions.getThresholdDefaultRadius();
+        double const defCoef = blackWhiteOptions.getThresholdDefaultCoef();
+        thresholdRadiusChanged(defRadius);
+        thresholdCoefChanged(defCoef);
+    }
+    else
+    {
+        thresholdRadius->setEnabled( true );
+        thresholdCoef->setEnabled( true );
+    }
+    m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
+    m_ptrSettings->setColorParams(m_pageId, m_colorParams);
+}
+
+void
+OptionsWidget::thresholdRadiusChanged(int value) {
+    BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
+    blackWhiteOptions.setThresholdRadius(value);
     m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
     m_ptrSettings->setColorParams(m_pageId, m_colorParams);
     if (blackWhiteOptions.thresholdMethod() != T_OTSU)
@@ -734,17 +766,13 @@ OptionsWidget::updateColorsDisplay()
         BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
         thresholdMethodSelector->setCurrentIndex((int) blackWhiteOptions.thresholdMethod());
         thresholdSlider->setValue(blackWhiteOptions.thresholdAdjustment());
-        thresholdWindowSize->setValue(blackWhiteOptions.thresholdWindowSize());
+        thresholdManualGroup->setChecked(blackWhiteOptions.getThresholdManual());
+        thresholdRadius->setValue(blackWhiteOptions.thresholdRadius());
         thresholdCoef->setValue(blackWhiteOptions.thresholdCoef());
-        if (blackWhiteOptions.thresholdMethod() == T_OTSU)
+        if (!(blackWhiteOptions.getThresholdManual()))
         {
-            thresholdWindowSize->setEnabled( false );
-            thresholdCoef->setEnabled( false );
-        }
-        else
-        {
-            thresholdWindowSize->setEnabled( true );
-            thresholdCoef->setEnabled( true );
+            thresholdRadius->setValue(blackWhiteOptions.getThresholdDefaultRadius());
+            thresholdCoef->setValue(blackWhiteOptions.getThresholdDefaultCoef());
         }
     }
 

@@ -26,29 +26,39 @@
 namespace output
 {
 
-BlackWhiteOptions::BlackWhiteOptions():
-    m_thresholdAdjustment(GlobalStaticSettings::m_binrization_threshold_control_default),
-    m_thresholdForegroundAdjustment(m_thresholdAdjustment),
-    m_thresholdMethod(T_OTSU),
-    m_thresholdWindowSize(200),
-    m_thresholdCoef(0.3)
+BlackWhiteOptions::BlackWhiteOptions()
+    : m_thresholdAdjustment(GlobalStaticSettings::m_binrization_threshold_control_default)
+    , m_thresholdForegroundAdjustment(m_thresholdAdjustment)
+    , m_thresholdMethod(T_OTSU)
+    , m_thresholdManual(false)
+    , m_thresholdRadius(getThresholdDefaultRadius())
+    , m_thresholdCoef(getThresholdDefaultCoef())
 {
 }
 
 BlackWhiteOptions::BlackWhiteOptions(QDomElement const& el)
-    :   m_thresholdAdjustment(el.attribute("thresholdAdj").toInt()),
-        m_thresholdForegroundAdjustment(el.attribute("thresholdForegAdj").toInt()),
-        m_thresholdMethod(parseThresholdMethod(el.attribute("thresholdMethod"))),
-        m_thresholdWindowSize(el.attribute("thresholdWinSize").toInt()),
-        m_thresholdCoef(el.attribute("thresholdCoef").toDouble())
+    : m_thresholdAdjustment(el.attribute("thresholdAdj").toInt())
+    , m_thresholdForegroundAdjustment(el.attribute("thresholdForegAdj").toInt())
+    , m_thresholdMethod(parseThresholdMethod(el.attribute("thresholdMethod")))
+    , m_thresholdManual(el.attribute("manual") == "1")
+    , m_thresholdRadius(el.attribute("thresholdRadius").toInt())
+    , m_thresholdCoef(el.attribute("thresholdCoef").toDouble())
 {
-   if (m_thresholdWindowSize <= 0)
+    if (!m_thresholdManual)
     {
-        m_thresholdWindowSize = 200;
+        m_thresholdRadius = getThresholdDefaultRadius();
+        m_thresholdCoef = getThresholdDefaultCoef();
     }
-    if (m_thresholdCoef < 0.0)
+    else
     {
-        m_thresholdCoef = 0.0;
+        if (m_thresholdRadius <= 0)
+        {
+            m_thresholdRadius = 100;
+        }
+        if (m_thresholdCoef < 0.0)
+        {
+            m_thresholdCoef = 0.0;
+        }
     }
 }
 
@@ -59,10 +69,68 @@ BlackWhiteOptions::toXml(QDomDocument& doc, QString const& name) const
     el.setAttribute("thresholdAdj", m_thresholdAdjustment);
     el.setAttribute("thresholdForegAdj", m_thresholdForegroundAdjustment);
     el.setAttribute("thresholdMethod", formatThresholdMethod(m_thresholdMethod));
-    el.setAttribute("thresholdWinSize", m_thresholdWindowSize);
-    el.setAttribute("thresholdCoef", m_thresholdCoef);
+    if (m_thresholdManual)
+    {
+        el.setAttribute("manual", "1");
+        el.setAttribute("thresholdRadius", m_thresholdRadius);
+        el.setAttribute("thresholdCoef", m_thresholdCoef);
+    }
 
     return el;
+}
+
+int
+BlackWhiteOptions::getThresholdDefaultRadius() const
+{
+    int threshold_radius = 1;
+    switch (m_thresholdMethod)
+    {
+    case T_OTSU:
+        break;
+    case T_SAUVOLA:
+    case T_WOLF:
+    case T_BRADLEY:
+        threshold_radius = 100;
+        break;
+    case T_WINDOW:
+        threshold_radius = 50;
+        break;
+    case T_GRAD:
+        threshold_radius = 15;
+        break;
+    case T_EDGEDIV:
+        threshold_radius = 5;
+        break;
+    }
+
+    return threshold_radius;
+}
+
+double
+BlackWhiteOptions::getThresholdDefaultCoef() const
+{
+    double threshold_coef = 0.01;
+    switch (m_thresholdMethod)
+    {
+    case T_OTSU:
+        break;
+    case T_SAUVOLA:
+        threshold_coef = 0.34;
+        break;
+    case T_WOLF:
+    case T_WINDOW:
+        threshold_coef = 0.30;
+        break;
+    case T_BRADLEY:
+        threshold_coef = 0.15;
+        break;
+    case T_GRAD:
+    case T_EDGEDIV:
+        threshold_coef = 0.75;
+        break;
+    }
+
+    return threshold_coef;
 }
 
 bool
@@ -78,7 +146,11 @@ BlackWhiteOptions::operator==(BlackWhiteOptions const& other) const
     {
         return false;
     }
-    if (m_thresholdWindowSize != other.m_thresholdWindowSize)
+    if (m_thresholdManual != other.m_thresholdManual)
+    {
+        return false;
+    }
+    if (m_thresholdRadius != other.m_thresholdRadius)
     {
         return false;
     }
@@ -119,14 +191,6 @@ BlackWhiteOptions::parseThresholdMethod(QString const& str)
     {
         return T_GRAD;
     }
-    else if (str == "edgeplus")
-    {
-        return T_EDGEPLUS;
-    }
-    else if (str == "blurdiv")
-    {
-        return T_BLURDIV;
-    }
     else if (str == "edgediv")
     {
         return T_EDGEDIV;
@@ -160,12 +224,6 @@ BlackWhiteOptions::formatThresholdMethod(ThresholdFilter type)
         break;
     case T_GRAD:
         str = "grad";
-        break;
-    case T_EDGEPLUS:
-        str = "edgeplus";
-        break;
-    case T_BLURDIV:
-        str = "blurdiv";
         break;
     case T_EDGEDIV:
         str = "edgediv";

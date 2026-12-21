@@ -26,7 +26,7 @@ class QDomElement;
 namespace output
 {
 
-enum ThresholdFilter { T_OTSU, T_SAUVOLA, T_WOLF, T_WINDOW, T_BRADLEY, T_GRAD, T_EDGEPLUS, T_BLURDIV, T_EDGEDIV };
+enum ThresholdFilter { T_OTSU, T_SAUVOLA, T_WOLF, T_WINDOW, T_BRADLEY, T_GRAD, T_EDGEDIV };
 
 class BlackWhiteOptions
 {
@@ -62,14 +62,9 @@ public:
         return m_thresholdMethod;
     }
 
-    int thresholdWindowSize() const
+    bool getThresholdManual() const
     {
-        return m_thresholdWindowSize;
-    }
-
-    double thresholdCoef() const
-    {
-        return m_thresholdCoef;
+        return m_thresholdManual;
     }
 
     void setThresholdMethod(ThresholdFilter val)
@@ -77,15 +72,34 @@ public:
         m_thresholdMethod = val;
     }
 
-    void setThresholdWindowSize(int val)
+    void setThresholdManual(bool val)
     {
-        m_thresholdWindowSize = val;
+        m_thresholdManual = val;
+    }
+
+    int thresholdRadius() const
+    {
+        return m_thresholdRadius;
+    }
+
+    void setThresholdRadius(int val)
+    {
+        m_thresholdRadius = val;
+    }
+
+    double thresholdCoef() const
+    {
+        return m_thresholdCoef;
     }
 
     void setThresholdCoef(float val)
     {
         m_thresholdCoef = val;
     }
+
+    int getThresholdDefaultRadius() const;
+
+    double getThresholdDefaultCoef() const;
 
     bool operator==(BlackWhiteOptions const& other) const;
 
@@ -94,7 +108,8 @@ private:
     int m_thresholdAdjustment;
     int m_thresholdForegroundAdjustment;
     ThresholdFilter m_thresholdMethod;
-    int m_thresholdWindowSize;
+    bool m_thresholdManual;
+    int m_thresholdRadius;
     double m_thresholdCoef;
 
     static ThresholdFilter parseThresholdMethod(QString const& str);

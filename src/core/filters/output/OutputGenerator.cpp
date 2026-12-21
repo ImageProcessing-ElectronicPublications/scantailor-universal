@@ -2128,8 +2128,10 @@ OutputGenerator::binarize(QImage const& image, BinaryImage const& mask, const in
     ThresholdFilter const thresholdMethod = black_white_options.thresholdMethod();
 
     int const threshold_delta = black_white_options.thresholdAdjustment();
-    QSize const window_size = QSize(black_white_options.thresholdWindowSize(), black_white_options.thresholdWindowSize());
+    int const threshold_radius = black_white_options.thresholdRadius();
     double const threshold_coef = black_white_options.thresholdCoef();
+    int const ws = threshold_radius + 1 + threshold_radius;
+    QSize const window_size = QSize(ws, ws);
 
     BinaryImage binarized;
     if ((image.format() == QImage::Format_Mono) || (image.format() == QImage::Format_MonoLSB))
@@ -2170,16 +2172,6 @@ OutputGenerator::binarize(QImage const& image, BinaryImage const& mask, const in
         case T_GRAD:
         {
             binarized = binarizeGrad(image, window_size, threshold_coef, threshold_delta);
-            break;
-        }
-        case T_EDGEPLUS:
-        {
-            binarized = binarizeEdgeDiv(image, window_size, threshold_coef, 0.0, threshold_delta);
-            break;
-        }
-        case T_BLURDIV:
-        {
-            binarized = binarizeEdgeDiv(image, window_size, 0.0, threshold_coef, threshold_delta);
             break;
         }
         case T_EDGEDIV:

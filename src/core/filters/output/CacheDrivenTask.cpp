@@ -96,9 +96,7 @@ CacheDrivenTask::process(
                 new_xform, params.outputDpi(), params.colorParams(),
                 params.dewarpingMode(), params.distortionModel(),
                 params.depthPerception(), params.despeckleLevel(),
-                params.colorParams().colorMode() == ColorParams::BLACK_AND_WHITE ?
-                            GlobalStaticSettings::m_tiff_compr_method_bw :
-                            GlobalStaticSettings::m_tiff_compr_method_color
+                GlobalStaticSettings::m_tiff_compr_method_bw, GlobalStaticSettings::m_tiff_compr_method_color
             );
             new_output_image_params.setBlackOnWhite(params.isBlackOnWhite());
             new_output_image_params.setOutputRotation(params.outputRotation());

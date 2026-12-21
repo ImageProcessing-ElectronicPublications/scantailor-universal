@@ -292,9 +292,7 @@ Task::process(
         new_xform, params.outputDpi(), params.colorParams(),
         params.dewarpingMode(), params.distortionModel(),
         params.depthPerception(), params.despeckleLevel(),
-        params.colorParams().colorMode() == ColorParams::BLACK_AND_WHITE ?
-                    GlobalStaticSettings::m_tiff_compr_method_bw :
-                    GlobalStaticSettings::m_tiff_compr_method_color);
+        GlobalStaticSettings::m_tiff_compr_method_bw, GlobalStaticSettings::m_tiff_compr_method_color);
     new_output_image_params.setBlackOnWhite(params.isBlackOnWhite());
     int const output_rotation = params.outputRotation();
     new_output_image_params.setOutputRotation(output_rotation);
@@ -517,10 +515,8 @@ Task::process(
 
         bool invalidate_params = false;
 
-        QString TiffCompressionUsed;
-
         QImage const file_img(Utils::rotateImage(out_img, output_rotation));
-        if (!TiffWriter::writeImage(out_file_path, file_img, false, 0, &TiffCompressionUsed)) {
+        if (!TiffWriter::writeImage(out_file_path, file_img)) {
             invalidate_params = true;
         } else {
             deleteMutuallyExclusiveOutputFiles();
@@ -530,13 +526,6 @@ Task::process(
                 ImageMetadataCopier::copyMetadata(m_pageId.imageId().filePath(), out_file_path);
             }
 #endif
-            if (TiffCompressionUsed != new_output_image_params.TiffCompression()) {
-                new_output_image_params.setTiffCompression(TiffCompressionUsed);
-            }
-//            if (TiffCompressionUsed != params.TiffCompression()) {
-//                params.setTiffCompression(TiffCompressionUsed);
-//                m_ptrSettings->setParams(m_pageId, params);
-//            }
         }
 
         if (write_automask) {

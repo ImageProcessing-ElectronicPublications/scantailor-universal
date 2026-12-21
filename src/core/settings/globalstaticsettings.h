@@ -57,8 +57,8 @@ public:
     static bool checkKeysMatch(const HotKeysId& id, const Qt::KeyboardModifiers& modifiers, const Qt::Key& key);
     static bool checkModifiersMatch(const HotKeysId& id, const Qt::KeyboardModifiers& modifiers);
 
-    static void setTiffCompressionBW(QString const& compression_name);
-    static void setTiffCompressionColor(QString const& compression_name);
+    static void setTiffCompressionBW(QString const& compression_name, bool save_to_settings = true);
+    static void setTiffCompressionColor(QString const& compression_name, bool save_to_settings = true);
 
 private:
     GlobalStaticSettings() {}

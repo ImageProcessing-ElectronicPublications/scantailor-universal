@@ -337,7 +337,7 @@ public:
         return contains("tiff-compression") && !m_options["tiff-compression"].isEmpty();
     }
     bool hasTiffCompressionColor() const {
-        return contains("tiff-compression-non-bw") && !m_options["tiff-compression-non-bw"].isEmpty();
+        return hasTiffCompressionBW() || (contains("tiff-compression-non-bw") && !m_options["tiff-compression-non-bw"].isEmpty());
     }
     bool hasTiffForceRGB() const
     {
@@ -507,6 +507,7 @@ public:
     QString getTiffCompressionColor() const {
         return m_compressionColor;
     }
+    QString tiffCompressionError() const;
     QString getLanguage() const
     {
         return m_language;

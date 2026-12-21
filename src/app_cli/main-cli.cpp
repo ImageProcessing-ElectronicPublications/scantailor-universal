@@ -168,6 +168,15 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    QString const tiff_compression_error = cli.tiffCompressionError();
+    if (!tiff_compression_error.isEmpty()) {
+        std::cerr << tiff_compression_error.toLocal8Bit().constData() << std::endl;
+        if (json) {
+            printRunError(QStringLiteral("invalid TIFF compression"));
+        }
+        return 1;
+    }
+
     // The parser gives "true" for an option without a value, and that is not a list file.
     if (cli.hasDetectOrientation() && cli.getDetectOrientationList() == "true") {
         std::cerr << "Use --detect-orientation=<list file>." << std::endl;

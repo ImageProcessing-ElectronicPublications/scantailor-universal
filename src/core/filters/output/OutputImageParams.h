@@ -50,7 +50,8 @@ public:
                       dewarping::DistortionModel const& distortion_model,
                       DepthPerception const& depth_perception,
                       DespeckleLevel despeckle_level,
-                      QString const& TiffCompression);
+                      QString const& tiff_compression_bw,
+                      QString const& tiff_compression_color);
 
     explicit OutputImageParams(QDomElement const& el);
 
@@ -88,7 +89,6 @@ public:
     {
         m_TiffCompression = compression;
     }
-
     bool isBlackOnWhite() const
     {
         return m_blackOnWhite;
@@ -175,6 +175,9 @@ private:
 
     /** Tiff compression method of the output image. */
     QString m_TiffCompression;
+
+    // The writer picks the codec from the image format, so a change of either setting can change the output file.
+    QString m_TiffCompressionColor;
 
     bool m_blackOnWhite;
 

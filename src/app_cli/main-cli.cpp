@@ -30,6 +30,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #include "CommandLine.h"
 #include "OpenMpWaitPolicy.h"
@@ -121,6 +124,11 @@ printRunError(QString const& message)
 
 int main(int argc, char** argv)
 {
+#ifdef __GLIBC__
+    // One arena that keeps big page buffers lets later pages reuse them, so the kernel maps and clears less memory.
+    mallopt(M_ARENA_MAX, 1);
+    mallopt(M_MMAP_THRESHOLD, 1 << 30);
+#endif
     openmp_wait_policy::usePassiveWait(argv);
     Q_INIT_RESOURCE(core_resources);
     QCoreApplication app(argc, argv);

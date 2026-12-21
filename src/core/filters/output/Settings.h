@@ -103,6 +103,30 @@ public:
     void setDefaultPictureZoneProperties(PropertySet const& props);
 
     void setDefaultFillZoneProperties(PropertySet const& props);
+
+    struct TiffCompression {
+        QString bwName;
+        QString colorName;
+        int bwId;
+        int colorId;
+    };
+
+    // The project value has priority when this build can use it for the image type; else the application settings give the value.
+    TiffCompression tiffCompression() const;
+
+    QString storedTiffCompressionBW() const;
+
+    QString storedTiffCompressionColor() const;
+
+    // An empty name removes the project value, and a name that does not fit the image type leaves the value as it is.
+    void setTiffCompressionBW(QString const& name);
+    void setTiffCompressionColor(QString const& name);
+
+    // The loader keeps each value, also an unknown one, so a project that comes from another build keeps its values after a save.
+    void loadTiffCompression(QString const& bw_name, QString const& color_name);
+
+    // A hand-edited project can have another letter case, so the match ignores the case; an unknown name gives an empty string.
+    static QString knownTiffCompressionName(QString const& name);
 private:
     typedef std::map<PageId, Params> PerPageParams;
     typedef std::map<PageId, OutputParams> PerPageOutputParams;
@@ -119,8 +143,12 @@ private:
     PerPageZones m_perPageFillZones;
     PropertySet m_defaultPictureZoneProps;
     PropertySet m_defaultFillZoneProps;
-    int m_compression;
-    QString m_compressionName;
+    QString m_tiffCompressionBW;
+    QString m_tiffCompressionColor;
+    int m_tiffCompressionBWId;
+    int m_tiffCompressionColorId;
+    bool m_tiffCompressionBWUsable;
+    bool m_tiffCompressionColorUsable;
 };
 
 } // namespace output

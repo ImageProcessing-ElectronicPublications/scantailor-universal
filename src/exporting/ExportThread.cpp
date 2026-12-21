@@ -174,6 +174,7 @@ ExportThread::run()
             if (m_settings.mode.testFlag(ExportMode::WholeImage)) {
                 TiffWriter::writeImage(out_file_path_no_split,
                                        m_settings.page_gen_tweaks.testFlag(PageGenTweak::IgnoreOutputProcessingStage) ? m_orig_fore_subscan : out_img,
+                                       m_settings.tiff_compression_bw, m_settings.tiff_compression_color,
                                        m_settings.export_to_multipage, page_no);
                 if (m_settings.export_to_multipage) {
                     page_no++;
@@ -184,6 +185,7 @@ ExportThread::run()
                 QString out_filepath_foreground = text_dir + QDir::separator() + name + ".tif";
                 TiffWriter::writeImage(m_settings.export_to_multipage ? out_file_path_no_split : out_filepath_foreground,
                                        *img_foreground,
+                                       m_settings.tiff_compression_bw, m_settings.tiff_compression_color,
                                        m_settings.export_to_multipage,
                                        page_no++
                                        );
@@ -193,6 +195,7 @@ ExportThread::run()
                 out_filepath_background = pic_dir + QDir::separator() + name + out_filepath_background;
                 TiffWriter::writeImage(m_settings.export_to_multipage ? out_file_path_no_split : out_filepath_background,
                                        *img_background,
+                                       m_settings.tiff_compression_bw, m_settings.tiff_compression_color,
                                        m_settings.export_to_multipage,
                                        page_no++);
             }
@@ -208,6 +211,7 @@ ExportThread::run()
                 QString out_filepath_mask = mask_dir + QDir::separator() + name + ".auto.tif";
                 TiffWriter::writeImage(m_settings.export_to_multipage ? out_file_path_no_split : out_filepath_mask,
                                        automask_img,
+                                       m_settings.tiff_compression_bw, m_settings.tiff_compression_color,
                                        m_settings.export_to_multipage,
                                        page_no);
                 if (m_settings.export_to_multipage) {
@@ -219,6 +223,7 @@ ExportThread::run()
                 QString out_filepath_mask = mask_dir + QDir::separator() + name + ".tif";
                 TiffWriter::writeImage(m_settings.export_to_multipage ? out_file_path_no_split : out_filepath_mask,
                                        *img_mask,
+                                       m_settings.tiff_compression_bw, m_settings.tiff_compression_color,
                                        m_settings.export_to_multipage,
                                        page_no++);
             }

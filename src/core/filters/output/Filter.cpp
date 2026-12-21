@@ -32,10 +32,12 @@
 #include <QCoreApplication>
 #include <QDomDocument>
 #include <QDomElement>
+#include <QDebug>
 #include <memory>
 #include <tiff.h>
 
 #include "CommandLine.h"
+#include "settings/TiffCompressionInfo.h"
 #include "ImageViewTab.h"
 #include "OrderByModeProvider.h"
 #include "OrderBySourceColor.h"
@@ -105,6 +107,15 @@ Filter::saveSettings(
 {
 
     QDomElement filter_el(doc.createElement("output"));
+    // A project without its own values stays as older versions write it.
+    QString const compression_bw(m_ptrSettings->storedTiffCompressionBW());
+    if (!compression_bw.isEmpty()) {
+        filter_el.setAttribute("tiff-compression", compression_bw);
+    }
+    QString const compression_color(m_ptrSettings->storedTiffCompressionColor());
+    if (!compression_color.isEmpty()) {
+        filter_el.setAttribute("tiff-compression-non-bw", compression_color);
+    }
 
     writer.enumPages([this, &doc, &filter_el](PageId const& page_id, int numeric_id) {
         writePageSettings(doc, filter_el, page_id, numeric_id);
@@ -143,6 +154,22 @@ Filter::loadSettings(ProjectReader const& reader, QDomElement const& filters_el)
     QDomElement const filter_el(
         filters_el.namedItem("output").toElement()
     );
+    QString names[2];
+    QString const attrs[2] = {QString("tiff-compression"), QString("tiff-compression-non-bw")};
+    for (int i = 0; i < 2; ++i) {
+        QString const value(filter_el.attribute(attrs[i]));
+        names[i] = Settings::knownTiffCompressionName(value);
+        if (names[i].isEmpty() && !value.isEmpty()) {
+            // A newer build can know this name, so the project keeps it as it is.
+            names[i] = value;
+            qWarning() << "The project has an unknown TIFF compression:" << attrs[i] << "=" << value
+                       << "- the application settings give the compression, and the project keeps the value.";
+        } else if (!names[i].isEmpty() && !TiffCompressions::canUse(names[i], i == 1)) {
+            qWarning() << "This build cannot write the TIFF compression of the project for these images:" << attrs[i]
+                       << "=" << names[i] << "- the application settings give the compression, and the project keeps the value.";
+        }
+    }
+    m_ptrSettings->loadTiffCompression(names[0], names[1]);
 
     QString const page_tag_name("page");
     QDomNode node(filter_el.firstChild());

@@ -287,12 +287,14 @@ Task::process(
         new_xform, content_rect_phys, params.isBlackOnWhite()
     );
 
+    // One read gives the same values to the comparison and to the files of this page.
+    Settings::TiffCompression const tiff_compression(m_ptrSettings->tiffCompression());
     OutputImageParams new_output_image_params(
         generator.outputImageSize(), generator.outputContentRect(),
         new_xform, params.outputDpi(), params.colorParams(),
         params.dewarpingMode(), params.distortionModel(),
         params.depthPerception(), params.despeckleLevel(),
-        GlobalStaticSettings::m_tiff_compr_method_bw, GlobalStaticSettings::m_tiff_compr_method_color);
+        tiff_compression.bwName, tiff_compression.colorName);
     new_output_image_params.setBlackOnWhite(params.isBlackOnWhite());
     int const output_rotation = params.outputRotation();
     new_output_image_params.setOutputRotation(output_rotation);
@@ -516,7 +518,7 @@ Task::process(
         bool invalidate_params = false;
 
         QImage const file_img(Utils::rotateImage(out_img, output_rotation));
-        if (!TiffWriter::writeImage(out_file_path, file_img)) {
+        if (!TiffWriter::writeImage(out_file_path, file_img, tiff_compression.bwId, tiff_compression.colorId)) {
             invalidate_params = true;
         } else {
             deleteMutuallyExclusiveOutputFiles();
@@ -537,14 +539,16 @@ Task::process(
             // Also note that QDir::mkdir() will fail if the directory already exists,
             // so we ignore its return value here.
 
-            if (!TiffWriter::writeImage(automask_file_path, automask_img.toQImage(), false, 0)) {
+            if (!TiffWriter::writeImage(automask_file_path, automask_img.toQImage(),
+                                        tiff_compression.bwId, tiff_compression.colorId)) {
                 invalidate_params = true;
             }
         }
         if (write_speckles_file) {
             if (!QDir().mkpath(speckles_dir)) {
                 invalidate_params = true;
-            } else if (!TiffWriter::writeImage(speckles_file_path, speckles_img.toQImage(), false, 0)) {
+            } else if (!TiffWriter::writeImage(speckles_file_path, speckles_img.toQImage(),
+                                               tiff_compression.bwId, tiff_compression.colorId)) {
                 invalidate_params = true;
             }
         }

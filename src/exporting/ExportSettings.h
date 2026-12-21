@@ -21,6 +21,7 @@
 #define EXPORTSETTINGS_H
 
 #include <QString>
+#include <tiff.h>
 #include "ExportModes.h"
 
 namespace exporting {
@@ -42,6 +43,9 @@ struct ExportSettings {
     bool use_sep_suffix_for_pics;
     PageGenTweaks page_gen_tweaks;
     bool export_selected_pages_only;
+    // The main window copies the compression of the project, so the export thread does not read the project settings.
+    int tiff_compression_bw = COMPRESSION_LZW;
+    int tiff_compression_color = COMPRESSION_LZW;
 };
 
 }

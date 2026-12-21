@@ -28,6 +28,9 @@
 #include <QColorDialog>
 #include <QMessageBox>
 #include <QStyleFactory>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QPushButton>
 #include "MainWindow.h"
 #include "filters/output/DespeckleLevel.h"
 #include "filters/output/Params.h"
@@ -67,7 +70,54 @@ SettingsDialog::SettingsDialog(QWidget* parent)
         ui.lblSelectedAlignment->setText(txt);
     });
 
+    // The project values have priority over this page, so the note tells the user about them.
+    m_projectTiffNote = new QLabel(ui.pageTiffCompression);
+    m_projectTiffNote->setWordWrap(true);
+    m_useSettingsForProject = new QPushButton(tr("Use these settings for this project"), ui.pageTiffCompression);
+    QVBoxLayout* note_layout = new QVBoxLayout();
+    note_layout->setContentsMargins(6, 6, 6, 6);
+    note_layout->addWidget(m_projectTiffNote);
+    note_layout->addWidget(m_useSettingsForProject, 0, Qt::AlignLeft);
+    if (QBoxLayout* page_layout = qobject_cast<QBoxLayout*>(ui.pageTiffCompression->layout())) {
+        page_layout->insertLayout(0, note_layout);
+    }
+    m_clearProjectTiffCompression = false;
+    connect(m_useSettingsForProject, &QPushButton::clicked, this, [this]() {
+        m_clearProjectTiffCompression = true;
+        updateProjectTiffNote();
+    });
+    updateProjectTiffNote();
+
     on_stackedWidget_currentChanged(0);
+}
+
+void SettingsDialog::updateProjectTiffNote()
+{
+    QString bw_name;
+    QString color_name;
+    MainWindow const* wnd = qobject_cast<MainWindow const*>(parentWidget());
+    bool const has_values = wnd && wnd->projectTiffCompression(&bw_name, &color_name);
+    if (has_values && m_clearProjectTiffCompression) {
+        m_projectTiffNote->setText(tr("When you click OK, this project stops the use of its own TIFF compression and uses the values below."));
+        m_projectTiffNote->setVisible(true);
+        m_useSettingsForProject->setVisible(false);
+        return;
+    }
+    QStringList parts;
+    // A value from another build can be unknown here, and the pages then use the values below.
+    QString const not_available(tr(" (not available in this build, the values below apply)"));
+    if (!bw_name.isEmpty()) {
+        parts << tr("black and white: %1").arg(bw_name)
+                 + (TiffCompressions::canUse(bw_name, false) ? QString() : not_available);
+    }
+    if (!color_name.isEmpty()) {
+        parts << tr("color/grayscale: %1").arg(color_name)
+                 + (TiffCompressions::canUse(color_name, true) ? QString() : not_available);
+    }
+    m_projectTiffNote->setText(tr("This project has its own TIFF compression: %1. The values below apply to projects without their own value.")
+                               .arg(parts.join(", ")));
+    m_projectTiffNote->setVisible(has_values);
+    m_useSettingsForProject->setVisible(has_values);
 }
 
 void SettingsDialog::initLanguageList(QString cur_lang)
@@ -170,6 +220,11 @@ SettingsDialog::on_dialogButtonClicked(QAbstractButton* btn)
 void
 SettingsDialog::commitChanges()
 {
+    if (m_clearProjectTiffCompression) {
+        if (MainWindow* wnd = qobject_cast<MainWindow*>(parentWidget())) {
+            wnd->clearProjectTiffCompression();
+        }
+    }
     m_accepted = true;
     accept();
 }
@@ -534,6 +589,7 @@ void SettingsDialog::on_stackedWidget_currentChanged(int /*arg1*/)
     if (currentPage == ui.pageApplyCut) {
         ui.cbApplyCutDefault->setChecked(m_settings.value(_key_page_split_apply_cut_default, _key_page_split_apply_cut_default_def).toBool());
     } else if (currentPage == ui.pageTiffCompression) {
+        updateProjectTiffNote();
         loadTiffList();
         ui.useHorizontalPredictor->setChecked(m_settings.value(_key_tiff_compr_horiz_pred, _key_tiff_compr_horiz_pred_def).toBool());
     } else if (currentPage == ui.pageAutoSaveProject) {

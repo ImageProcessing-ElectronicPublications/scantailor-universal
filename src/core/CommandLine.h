@@ -333,12 +333,8 @@ public:
     {
         return contains("depth-perception") && !m_options["depth-perception"].isEmpty();
     }
-    bool hasTiffCompressionBW() const {
-        return contains("tiff-compression") && !m_options["tiff-compression"].isEmpty();
-    }
-    bool hasTiffCompressionColor() const {
-        return hasTiffCompressionBW() || (contains("tiff-compression-non-bw") && !m_options["tiff-compression-non-bw"].isEmpty());
-    }
+    bool hasTiffCompressionBW() const;
+    bool hasTiffCompressionColor() const;
     bool hasTiffForceRGB() const
     {
         return contains("tiff-force-rgb");

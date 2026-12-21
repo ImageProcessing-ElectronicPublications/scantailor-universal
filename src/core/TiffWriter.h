@@ -45,6 +45,13 @@ public:
      */
 
     static bool writeImage(QString const& file_path, QImage const& image, bool multipage = false, int page_no = 0, QString* compression_used = nullptr);
+
+    // The output stage gives the compression of its project, so that parallel pages do not change the global settings.
+    static bool writeImage(QString const& file_path, QImage const& image, int compression_bw, int compression_color,
+                           bool multipage = false, int page_no = 0);
+
+    // Some codecs can only read, so a test write of a small image in memory tells if this build can use the method.
+    static bool canWriteCompression(int compression, bool bitonal);
     /**
      * \brief Writes a QImage in TIFF format to an IO device.
      *
@@ -60,7 +67,11 @@ public:
      */
 
 private:
-    static bool writeImage(QIODevice& device, QImage const& image, bool multipage = false, int page_no = 0, QString* compression_used = nullptr);
+    static bool writeFile(QString const& file_path, QImage const& image, bool multipage, int page_no,
+                          int compression_bw, int compression_color, bool* bw_used);
+
+    static bool writeImage(QIODevice& device, QImage const& image, bool multipage, int page_no,
+                           int compression_bw, int compression_color, bool* bw_used);
 
     class TiffHandle;
 

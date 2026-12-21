@@ -525,12 +525,17 @@ CommandLine::printHelp()
     std::cout << "\t\t--render-preview-size=<pixels>\t-- maximum length of the long side of a preview; default: 1200" << std::endl;
     std::cout << "\t--output-dir=<dir>\t\t\t-- the same as the output_directory argument; made if missing" << std::endl;
     std::cout << "\t--save-project[=<project_name>]\t\t-- without a name: write back to the input project" << std::endl;
-    std::cout << "\t--tiff-compression=<lzw|deflate|packbits|jpeg|none>\t-- for all output tiffs; default: lzw;" << std::endl;
-    std::cout << "\t\t\t\t\t\t   jpeg applies only to color and grayscale tiffs, the others keep lzw;" << std::endl;
+    std::cout << "\t--tiff-compression=<lzw|deflate|packbits|jpeg|none|default>" << std::endl;
+    std::cout << "\t\t\t\t\t\t-- for all output tiffs; the project keeps the value;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   without the option: the project value, else lzw; default removes the value;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   jpeg applies only to color and grayscale tiffs, ccitt* only to black" << std::endl;
+    std::cout << "\t\t\t\t\t\t   and white tiffs; the other tiffs keep their value;" << std::endl;
     std::cout << "\t\t\t\t\t\t   deflate is Adobe Deflate (code 8); deflate-legacy gives the old code 32946;" << std::endl;
     std::cout << "\t\t\t\t\t\t   other names: adobedeflate, lzma, and ccittrle, ccittfax3, ccittfax4 for black and white only" << std::endl;
-    std::cout << "\t--tiff-compression-non-bw=<lzw|deflate|packbits|jpeg|none>" << std::endl;
-    std::cout << "\t\t\t\t\t\t-- only for color and grayscale tiffs, instead of --tiff-compression; default: lzw" << std::endl;
+    std::cout << "\t--tiff-compression-non-bw=<lzw|deflate|packbits|jpeg|none|default>" << std::endl;
+    std::cout << "\t\t\t\t\t\t-- only for color and grayscale tiffs, instead of --tiff-compression;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   the project keeps the value; default removes it, and then" << std::endl;
+    std::cout << "\t\t\t\t\t\t   --tiff-compression applies to these tiffs if it is given" << std::endl;
     std::cout << "\t--tiff-force-rgb\t\t\t-- all output tiffs will be rgb" << std::endl;
     std::cout << "\t--tiff-force-grayscale\t\t\t-- all output tiffs will be grayscale" << std::endl;
     std::cout << "\t--tiff-force-keep-color-space\t\t-- output tiffs will be in original color space" << std::endl;
@@ -1035,12 +1040,37 @@ bool CommandLine::hasLanguage() const
 static QString tiffCompressionSettingName(QString const& cli_name)
 {
     QString const name = cli_name.toUpper();
-    if (name == "DEFLATE") {
+    // An empty name removes the project value, and the pages then use the application settings.
+    if (name == "DEFAULT") {
+        return QString();
+    } else if (name == "DEFLATE") {
         return QString("ADOBEDEFLATE");
     } else if (name == "DEFLATE-LEGACY") {
         return QString("DEFLATE");
     }
     return name;
+}
+
+// The option applies to the tiffs of one image type only when the method fits that type, so the other value stays as it is.
+static bool tiffCompressionFits(QString const& cli_name, bool for_color)
+{
+    QString const name = tiffCompressionSettingName(cli_name);
+    return name.isEmpty() || TiffCompressions::fitsImageType(name, for_color);
+}
+
+bool CommandLine::hasTiffCompressionBW() const
+{
+    return contains("tiff-compression") && !m_options["tiff-compression"].isEmpty()
+           && tiffCompressionFits(m_options["tiff-compression"], false);
+}
+
+bool CommandLine::hasTiffCompressionColor() const
+{
+    if (contains("tiff-compression-non-bw") && !m_options["tiff-compression-non-bw"].isEmpty()) {
+        return true;
+    }
+    return contains("tiff-compression") && !m_options["tiff-compression"].isEmpty()
+           && tiffCompressionFits(m_options["tiff-compression"], true);
 }
 
 QString CommandLine::fetchCompressionBW() const
@@ -1054,23 +1084,23 @@ QString CommandLine::fetchCompressionBW() const
 
 QString CommandLine::fetchCompressionColor() const
 {
-    if (!m_options.value("tiff-compression-non-bw").isEmpty()) {
-        return tiffCompressionSettingName(m_options["tiff-compression-non-bw"]);
-    } else if (!m_options.value("tiff-compression").isEmpty()) {
-        return tiffCompressionSettingName(m_options["tiff-compression"]);
-    } else {
-        return QString("LZW");
+    QString const non_bw = tiffCompressionSettingName(m_options.value("tiff-compression-non-bw"));
+    if (!non_bw.isEmpty()) {
+        return non_bw;
     }
+    // The value default of the non-bw option removes the color value, and --tiff-compression then gives a new value.
+    QString const all = m_options.value("tiff-compression");
+    if (!all.isEmpty() && tiffCompressionFits(all, true)) {
+        return tiffCompressionSettingName(all);
+    }
+    return QString();
 }
 
 QString CommandLine::tiffCompressionError() const
 {
-    // Libtiff cannot write the other names of the settings list, or it can write them only for rare pixel formats.
-    QStringList const writable = {"LZW", "ADOBEDEFLATE", "DEFLATE", "LZMA", "PACKBITS", "JPEG", "NONE",
-                                  "CCITTRLE", "CCITTFAX3", "CCITTFAX4"};
     QStringList names;
-    for (QString const& name : writable) {
-        if (TiffCompressions::contains(name) && TIFFIsCODECConfigured(uint16(TiffCompressions::info(name).id))) {
+    for (QString const& name : TiffCompressions::writableNames()) {
+        if (TiffCompressions::canWrite(name, false) || TiffCompressions::canWrite(name, true)) {
             names << (name == "DEFLATE" ? QString("deflate-legacy") : name.toLower());
         }
     }
@@ -1079,15 +1109,22 @@ QString CommandLine::tiffCompressionError() const
         if (!m_options.contains(key)) {
             continue;
         }
+        if (m_options[key].isEmpty()) {
+            return "Error: --" + key + "= has no value. Use lzw, deflate, packbits, jpeg, none or default.";
+        }
         QString const name = tiffCompressionSettingName(m_options[key]);
+        if (name.isEmpty()) {
+            continue;
+        }
         // A method only for black and white cannot store the color and grayscale tiffs that this option is for.
         bool const bw_only = key == "tiff-compression-non-bw" && TiffCompressions::contains(name)
                              && TiffCompressions::info(name).for_bw_only;
         if (bw_only) {
             return "Error: --" + key + "=" + m_options[key] + " is only for black and white. Use lzw, deflate, packbits, jpeg or none.";
         }
-        bool const usable = TiffCompressions::contains(name) && writable.contains(name)
-                            && TIFFIsCODECConfigured(uint16(TiffCompressions::info(name).id));
+        bool const usable = key == "tiff-compression-non-bw"
+                            ? TiffCompressions::canWrite(name, true)
+                            : TiffCompressions::canWrite(name, false) || TiffCompressions::canWrite(name, true);
         if (!usable) {
             return "Error: --" + key + "=" + m_options[key] + " is not a compression that the CLI can write. Use lzw, deflate, packbits, jpeg or none,"
                    + " or one of: " + names.join(", ") + ".";

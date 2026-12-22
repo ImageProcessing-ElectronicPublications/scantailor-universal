@@ -92,6 +92,7 @@ SET(
         WorkerThread.cpp WorkerThread.h
         WorkerThreadPool.cpp WorkerThreadPool.h
         LoadFileTask.cpp LoadFileTask.h
+        LoadedImageCache.cpp LoadedImageCache.h
         FilterOptionsWidget.cpp FilterOptionsWidget.h
         TaskStatus.h FilterUiInterface.h
         ProjectReader.cpp ProjectReader.h

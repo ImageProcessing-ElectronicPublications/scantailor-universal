@@ -25,6 +25,7 @@
 #include <QImage>
 #include <functional>
 #include <memory>
+#include <stdint.h>
 
 class Dpm;
 
@@ -60,6 +61,9 @@ public:
     }
 
     imageproc::GrayImage const& grayImage() const;
+
+    // The memory for the images with the gray image, or 0 when the image is not loaded.
+    uint64_t loadedBytes() const;
 
     bool isBlackOnWhite() const
     {

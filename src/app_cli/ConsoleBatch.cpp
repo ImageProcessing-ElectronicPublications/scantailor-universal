@@ -243,7 +243,7 @@ QImage renderPreview(
 } // namespace
 
 ConsoleBatch::ConsoleBatch(std::vector<ImageFileInfo> const& images, QString const& output_directory, Qt::LayoutDirection const layout)
-    :   batch(true), debug(true), m_pageErrors(0),
+    :   batch(true), debug(true), m_pageErrors(0), m_warnings(0),
         m_ptrDisambiguator(new FileNameDisambiguator),
         m_ptrPages(new ProjectPages(images, ProjectPages::AUTO_PAGES, layout)),
         m_hasPageFilter(false), m_runEndsBeforeSelectContent(false)
@@ -257,7 +257,7 @@ ConsoleBatch::ConsoleBatch(std::vector<ImageFileInfo> const& images, QString con
 }
 
 ConsoleBatch::ConsoleBatch(QString const project_file)
-    :   batch(true), debug(true), m_pageErrors(0), m_hasPageFilter(false), m_runEndsBeforeSelectContent(false)
+    :   batch(true), debug(true), m_pageErrors(0), m_warnings(0), m_hasPageFilter(false), m_runEndsBeforeSelectContent(false)
 {
     QFile file(project_file);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -379,8 +379,9 @@ isResourcePath(QString const& path)
 }
 
 void
-ConsoleBatch::checkImageFiles() const
+ConsoleBatch::checkImageFiles()
 {
+    bool const json = CommandLine::get().isJsonProgress();
     std::set<QString> checked;
     int bad_files = 0;
     // The run does not read the images of pages outside --pages, so they can be missing.
@@ -401,14 +402,29 @@ ConsoleBatch::checkImageFiles() const
         }
         QFileInfo const file(path);
         QString const native_path = QDir::toNativeSeparators(file.absoluteFilePath());
+        QString error;
         if (!file.exists()) {
             std::cerr << "Error: The image file does not exist: "
                       << native_path.toLocal8Bit().constData() << std::endl;
-            ++bad_files;
+            error = QStringLiteral("the image file does not exist");
         } else if (!file.isFile() || !file.isReadable()) {
             std::cerr << "Error: The image file cannot be read: "
                       << native_path.toLocal8Bit().constData() << std::endl;
-            ++bad_files;
+            error = QStringLiteral("the image file cannot be read");
+        }
+        if (error.isEmpty()) {
+            continue;
+        }
+        ++bad_files;
+        ++m_pageErrors;
+        if (json) {
+            // The CLI does this test before the first stage, thus the line has no stage and no page side.
+            QJsonObject ev;
+            ev["event"] = QStringLiteral("page_error");
+            ev["image"] = file.fileName();
+            ev["image_path"] = native_path;
+            ev["error"] = error;
+            printJsonLine(ev);
         }
     }
 
@@ -728,16 +744,24 @@ ConsoleBatch::process()
             break;
         }
 
-        if (check_agg_size &&
+        if ((check_agg_size || check_output_agg_size) &&
                 agg_size_before != m_ptrStages->pageLayoutFilter()->getSettings()->getAggregateHardSizeMM()) {
-            std::cerr << "Warning: the aggregate page size changed. The pages that are not in --pages"
-                      << " keep their old output size. Run stages 5-6 on all pages to make the sizes equal again."
-                      << std::endl;
-        } else if (check_output_agg_size &&
-                   agg_size_before != m_ptrStages->pageLayoutFilter()->getSettings()->getAggregateHardSizeMM()) {
-            std::cerr << "Warning: the aggregate page size changed in stage 6, because some pages had no current"
-                      << " page layout settings. Some pages can have the old output size. Run stages 5-6 again."
-                      << std::endl;
+            QString const message = check_agg_size
+                                    ? QStringLiteral("The aggregate page size changed. The pages that are not in --pages"
+                                                     " keep their old output size. Run stages 5-6 on all pages to make the sizes equal again.")
+                                    : QStringLiteral("The aggregate page size changed in stage 6, because some pages had no current"
+                                                     " page layout settings. Some pages can have the old output size. Run stages 5-6 again.");
+            ++m_warnings;
+            std::cerr << "Warning: " << message.toLocal8Bit().constData() << std::endl;
+            if (json) {
+                QJsonObject ev;
+                ev["event"] = QStringLiteral("warning");
+                ev["stage"] = j + 1;
+                ev["name"] = stageName(j);
+                ev["warning"] = QStringLiteral("aggregate_size_changed");
+                ev["message"] = message;
+                printJsonLine(ev);
+            }
         }
     }
 

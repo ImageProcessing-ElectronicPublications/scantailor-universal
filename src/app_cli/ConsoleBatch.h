@@ -69,6 +69,10 @@ public:
     {
         return m_pageErrors;
     }
+    int warningCount() const
+    {
+        return m_warnings;
+    }
 
     static void printJsonLine(QJsonObject const& obj);
     int renderPreviews(QString const& directory, int max_size);
@@ -76,6 +80,7 @@ private:
     bool batch;
     bool debug;
     int m_pageErrors;
+    int m_warnings;
     IntrusivePtr<FileNameDisambiguator> m_ptrDisambiguator;
     IntrusivePtr<ProjectPages> m_ptrPages;
     IntrusivePtr<StageSequence> m_ptrStages;
@@ -99,7 +104,7 @@ private:
     void setupPageLayout(std::set<PageId> allPages);
     void setupOutput(std::set<PageId> allPages);
 
-    void checkImageFiles() const;
+    void checkImageFiles();
 
     QString stageName(int idx) const;
     QJsonObject pageResult(int idx, PageId const& page_id) const;

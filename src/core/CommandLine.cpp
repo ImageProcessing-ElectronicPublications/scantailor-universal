@@ -462,7 +462,8 @@ CommandLine::printHelp()
     std::cout << "\t\t\t  2: two page layout" << std::endl;
     std::cout << "\t--layout-direction=, -ld=<lr|rl>\t-- default: lr" << std::endl;
     std::cout << "\t--orientation=<left|right|upsidedown|none|auto>\n\t\t\t\t\t\t-- default: none" << std::endl;
-    std::cout << "\t\t\t\t\t\t   auto: find the rotation of each image from its text; an image without a clear result keeps its rotation" << std::endl;
+    std::cout << "\t\t\t\t\t\t   auto: find the rotation of each image from its text; an image without a clear result keeps its rotation;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   with --pages, it also reads the other images of the project to find the book rotation" << std::endl;
     std::cout << "\t--detect-orientation=<list file>\t-- print one JSON line with the detected rotation for each image path in the file," << std::endl;
     std::cout << "\t\t\t\t\t\t   one path (or path, tab, page) per line, and stop; it needs no project and no output directory" << std::endl;
     std::cout << "\t--rotate=<0.0...360.0>\t\t\t-- it also sets deskew to manual mode" << std::endl;

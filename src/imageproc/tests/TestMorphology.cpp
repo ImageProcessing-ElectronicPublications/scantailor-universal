@@ -1329,6 +1329,46 @@ BOOST_AUTO_TEST_CASE(test_hmr_1)
     BOOST_CHECK(hitMissReplace(img, BLACK, pattern, 3, 3) == control);
 }
 
+BOOST_AUTO_TEST_CASE(test_hmm_random_offsets)
+{
+    uint32_t const msb = uint32_t(1) << 31;
+    for (int i = 0; i < 200; ++i) {
+        BinaryImage const img(randomBinaryImage(1 + rand() % 100, 1 + rand() % 20));
+        std::vector<QPoint> hits;
+        std::vector<QPoint> misses;
+        for (int n = rand() % 4; n > 0; --n) {
+            hits.push_back(QPoint(rand() % 81 - 40, rand() % 9 - 4));
+        }
+        for (int n = rand() % 4; n > 0; --n) {
+            misses.push_back(QPoint(rand() % 81 - 40, rand() % 9 - 4));
+        }
+        BWColor const surroundings = rand() % 2 ? BLACK : WHITE;
+        auto const is_black = [&](QPoint const& p) {
+            if (!img.rect().contains(p)) {
+                return surroundings == BLACK;
+            }
+            return (img.data()[p.y() * img.wordsPerLine() + (p.x() >> 5)] & (msb >> (p.x() & 31))) != 0;
+        };
+
+        BinaryImage control(img.size(), WHITE);
+        for (int y = 0; y < img.height(); ++y) {
+            for (int x = 0; x < img.width(); ++x) {
+                bool match = !hits.empty() || !misses.empty();
+                for (QPoint const& p : hits) {
+                    match = match && is_black(QPoint(x, y) + p);
+                }
+                for (QPoint const& p : misses) {
+                    match = match && !is_black(QPoint(x, y) + p);
+                }
+                if (match) {
+                    control.data()[y * control.wordsPerLine() + (x >> 5)] |= msb >> (x & 31);
+                }
+            }
+        }
+        BOOST_REQUIRE(hitMissMatch(img, surroundings, hits, misses) == control);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END();
 
 } // namespace tests

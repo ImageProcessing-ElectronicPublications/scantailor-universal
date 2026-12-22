@@ -31,6 +31,7 @@
 #include <math.h>
 #include <assert.h>
 #include <string.h>
+#include <stdlib.h>
 
 namespace imageproc
 {
@@ -1075,6 +1076,55 @@ GrayImage closeGray(
     return closeGray(src, brick, src.rect(), src_surroundings);
 }
 
+namespace
+{
+
+struct HitMissPoint {
+    int wordOffset;
+    int shift;
+    int dy;
+    uint32_t invert;
+};
+
+void addHitMissPoints(
+    std::vector<HitMissPoint>& out, std::vector<QPoint> const& points, uint32_t const invert, int const pad_words)
+{
+    for (QPoint const& p : points) {
+        int const bit = p.x() + pad_words * 32;
+        HitMissPoint const point = { bit >> 5, bit & 31, p.y(), invert };
+        out.push_back(point);
+    }
+}
+
+// The blocks have a constant size, so that the compiler can use vector instructions.
+template<bool first>
+uint32_t matchLine(uint32_t* __restrict dst, uint32_t const* __restrict src, int const num_words, HitMissPoint const& point)
+{
+    int const block = 4;
+    int const shift1 = point.shift;
+    // Two shifts make a shift of 32 bits possible.
+    int const shift2 = 31 - point.shift;
+    uint32_t const invert = point.invert;
+    uint32_t any[block] = { 0, 0, 0, 0 };
+    int i = 0;
+    for (; i + block <= num_words; i += block) {
+        for (int j = 0; j < block; ++j) {
+            uint32_t const word = ((src[i + j] << shift1) | ((src[i + j + 1] >> 1) >> shift2)) ^ invert;
+            uint32_t const res = first ? word : (dst[i + j] & word);
+            dst[i + j] = res;
+            any[j] |= res;
+        }
+    }
+    for (; i < num_words; ++i) {
+        uint32_t const word = ((src[i] << shift1) | ((src[i + 1] >> 1) >> shift2)) ^ invert;
+        dst[i] = first ? word : (dst[i] & word);
+        any[0] |= dst[i];
+    }
+    return any[0] | any[1] | any[2] | any[3];
+}
+
+} // anonymous namespace
+
 BinaryImage hitMissMatch(
     BinaryImage const& src, BWColor const src_surroundings,
     std::vector<QPoint> const& hits, std::vector<QPoint> const& misses)
@@ -1083,61 +1133,80 @@ BinaryImage hitMissMatch(
         return BinaryImage();
     }
 
-    QRect const rect(src.rect()); // same as dst.rect()
     BinaryImage dst(src.size());
-
-    bool first = true;
-
-    for (QPoint const& hit : hits) {
-        QRect src_rect(rect);
-        QRect dst_rect(rect.translated(-hit));
-        adjustToFit(rect, dst_rect, src_rect);
-
-        if (first) {
-            first = false;
-            rasterOp<RopSrc>(dst, dst_rect, src, src_rect.topLeft());
-            if (src_surroundings == BLACK) {
-                dst.fillExcept(dst_rect, BLACK);
-            }
-        } else {
-            rasterOp<RopAnd<RopSrc, RopDst> >(
-                dst, dst_rect, src, src_rect.topLeft()
-            );
-        }
-
-        if (src_surroundings == WHITE) {
-            // No hits on white surroundings.
-            dst.fillExcept(dst_rect, WHITE);
-        }
-    }
-
-    for (QPoint const& miss : misses) {
-        QRect src_rect(rect);
-        QRect dst_rect(rect.translated(-miss));
-        adjustToFit(rect, dst_rect, src_rect);
-
-        if (first) {
-            first = false;
-            rasterOp<RopNot<RopSrc> >(
-                dst, dst_rect, src, src_rect.topLeft()
-            );
-            if (src_surroundings == WHITE) {
-                dst.fillExcept(dst_rect, BLACK);
-            }
-        } else {
-            rasterOp<RopAnd<RopNot<RopSrc>, RopDst> >(
-                dst, dst_rect, src, src_rect.topLeft()
-            );
-        }
-
-        if (src_surroundings == BLACK) {
-            // No misses on black surroundings.
-            dst.fillExcept(dst_rect, WHITE);
-        }
-    }
-
-    if (first) {
+    if (hits.empty() && misses.empty()) {
         dst.fill(WHITE); // No matches.
+        return dst;
+    }
+
+    int max_dx = 0;
+    int min_dy = 0;
+    int max_dy = 0;
+    for (std::vector<QPoint> const* const points : { &hits, &misses }) {
+        for (QPoint const& p : *points) {
+            max_dx = std::max(max_dx, std::abs(p.x()));
+            min_dy = std::min(min_dy, p.y());
+            max_dy = std::max(max_dy, p.y());
+        }
+    }
+
+    // Each line gets words with the color of the surroundings on both sides, so the match loop needs no edge checks.
+    int const pad_words = max_dx / 32 + 1;
+    std::vector<HitMissPoint> points;
+    points.reserve(hits.size() + misses.size());
+    addHitMissPoints(points, hits, 0, pad_words);
+    addHitMissPoints(points, misses, ~uint32_t(0), pad_words);
+
+    int const width = src.width();
+    int const height = src.height();
+    int const num_words = (width + 31) >> 5;
+    uint32_t const outside = src_surroundings == BLACK ? ~uint32_t(0) : 0;
+    uint32_t const last_word_mask = ~uint32_t(0) << ((32 - (width & 31)) & 31);
+
+    // Only the lines that the pattern can touch are in memory, and line number height is outside the image.
+    int const num_lines = max_dy - min_dy + 1;
+    int const line_words = num_words + 2 * pad_words;
+    std::vector<uint32_t> lines(static_cast<size_t>(num_lines) * line_words);
+    std::vector<uint32_t> const outside_line(line_words, outside);
+
+    uint32_t const* const src_data = src.data();
+    int const src_stride = src.wordsPerLine();
+    uint32_t* const dst_data = dst.data();
+    int const dst_stride = dst.wordsPerLine();
+
+    auto const load_line = [&](int const y) {
+        if (y >= height) {
+            return;
+        }
+        uint32_t* const line = &lines[static_cast<size_t>(y % num_lines) * line_words];
+        std::fill(line, line + pad_words, outside);
+        memcpy(line + pad_words, src_data + static_cast<size_t>(y) * src_stride, num_words * sizeof(uint32_t));
+        uint32_t& last_word = line[pad_words + num_words - 1];
+        last_word = (last_word & last_word_mask) | (outside & ~last_word_mask);
+        std::fill(line + pad_words + num_words, line + line_words, outside);
+    };
+    for (int y = 0; y < max_dy; ++y) {
+        load_line(y);
+    }
+
+    for (int y = 0; y < height; ++y) {
+        load_line(y + max_dy);
+        uint32_t* const dst_line = dst_data + static_cast<size_t>(y) * dst_stride;
+        bool first = true;
+        for (HitMissPoint const& point : points) {
+            int const src_y = y + point.dy;
+            uint32_t const* const line = src_y < 0 || src_y >= height
+                                         ? &outside_line[0]
+                                         : &lines[static_cast<size_t>(src_y % num_lines) * line_words];
+            uint32_t const any = first
+                                 ? matchLine<true>(dst_line, line + point.wordOffset, num_words, point)
+                                 : matchLine<false>(dst_line, line + point.wordOffset, num_words, point);
+            first = false;
+            if (any == 0) {
+                break;
+            }
+        }
+        dst_line[num_words - 1] &= last_word_mask;
     }
 
     return dst;

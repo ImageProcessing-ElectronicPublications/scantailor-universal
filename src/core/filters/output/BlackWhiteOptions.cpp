@@ -44,6 +44,12 @@ BlackWhiteOptions::BlackWhiteOptions(QDomElement const& el)
     , m_thresholdRadius(el.attribute("thresholdRadius").toInt())
     , m_thresholdCoef(el.attribute("thresholdCoef").toDouble())
 {
+    // Older versions stored a window size and no manual mark, and Otsu does not use the size.
+    if (!m_thresholdManual && m_thresholdMethod != T_OTSU && el.hasAttribute("thresholdWinSize"))
+    {
+        m_thresholdManual = true;
+        m_thresholdRadius = el.attribute("thresholdWinSize").toInt() / 2;
+    }
     if (!m_thresholdManual)
     {
         m_thresholdRadius = getThresholdDefaultRadius();

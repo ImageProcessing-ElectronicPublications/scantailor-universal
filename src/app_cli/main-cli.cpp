@@ -27,7 +27,6 @@
 #include <cmath>
 #include <QFile>
 #include <QImage>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
 #ifdef __GLIBC__
@@ -98,7 +97,7 @@ detectOrientation(QString const& list_file)
         if (result.shapeAxis() >= 0) {
             ev["shape_axis"] = result.shapeAxis();
         }
-        std::cout << QJsonDocument(ev).toJson(QJsonDocument::Compact).constData() << std::endl;
+        ConsoleBatch::printJsonLine(ev);
     }
     return 0;
 }
@@ -113,12 +112,16 @@ comparableFilePath(QString const& path)
 }
 
 static void
-printRunError(QString const& message)
+printRunError(QString const& message, ConsoleBatch const* batch = nullptr)
 {
     QJsonObject ev;
     ev["event"] = QStringLiteral("run_end");
     ev["status"] = QStringLiteral("error");
     ev["error"] = message;
+    if (batch) {
+        ev["page_errors"] = batch->pageErrorCount();
+        ev["warnings"] = batch->warningCount();
+    }
     ConsoleBatch::printJsonLine(ev);
 }
 
@@ -224,6 +227,13 @@ int main(int argc, char** argv)
         }
         return 1;
     }
+    if (cli.dumpMasksGiven() && (!cli.hasDumpMasks() || cli.getDumpMasksDirectory() == "true")) {
+        std::cerr << "Use --dump-masks=<directory>." << std::endl;
+        if (json) {
+            printRunError(QStringLiteral("invalid --dump-masks value"));
+        }
+        return 1;
+    }
     if (cli.hasRenderPreviewSize() && cli.getRenderPreviewSize() <= 0) {
         std::cerr << "Use --render-preview-size=<pixels> with a positive number." << std::endl;
         if (json) {
@@ -267,19 +277,37 @@ int main(int argc, char** argv)
     } catch (std::exception const& e) {
         std::cerr << e.what() << std::endl;
         if (json) {
-            printRunError(QString::fromLocal8Bit(e.what()));
+            printRunError(QString::fromLocal8Bit(e.what()), cbatch.get());
         }
         exit(1);
     }
 
     // Previews come before the save, so that the saved project holds what they read, but a preview error does not stop the save.
+    int preview_failures = 0;
     bool preview_failed = false;
     if (cli.hasRenderPreview()) {
         try {
-            preview_failed = cbatch->renderPreviews(cli.getRenderPreviewDirectory(), cli.getRenderPreviewSize()) > 0;
+            preview_failures = cbatch->renderPreviews(cli.getRenderPreviewDirectory(), cli.getRenderPreviewSize());
+            preview_failed = preview_failures > 0;
         } catch (std::exception const& e) {
             std::cerr << e.what() << std::endl;
             preview_failed = true;
+        }
+    }
+
+    // A page without masks is a warning, but a failure to write the files is an error.
+    int mask_failures = 0;
+    QString mask_error;
+    if (cli.hasDumpMasks()) {
+        try {
+            bool write_failed = false;
+            mask_failures = cbatch->dumpMasks(cli.getDumpMasksDirectory(), write_failed);
+            if (write_failed) {
+                mask_error = QStringLiteral("cannot write all masks");
+            }
+        } catch (std::exception const& e) {
+            std::cerr << e.what() << std::endl;
+            mask_error = QString::fromLocal8Bit(e.what());
         }
     }
 
@@ -291,31 +319,42 @@ int main(int argc, char** argv)
                   << " Give a different file with -o to keep the results of this run." << std::endl;
     } else if (cli.hasOutputProject() && !cbatch->saveProject(cli.outputProjectFile())) {
         if (json) {
-            printRunError(QStringLiteral("cannot write the project file"));
+            printRunError(QStringLiteral("cannot write the project file"), cbatch.get());
         }
         return 1;
+    }
+
+    QString run_error(load_error);
+    if (run_error.isEmpty() && preview_failed) {
+        run_error = QStringLiteral("cannot write all previews");
+    }
+    if (run_error.isEmpty()) {
+        run_error = mask_error;
     }
 
     if (json) {
-        if (!load_error.isEmpty()) {
-            printRunError(load_error);
-        } else if (preview_failed) {
-            printRunError(QStringLiteral("cannot write all previews"));
-        } else {
-            QJsonObject ev;
-            ev["event"] = QStringLiteral("run_end");
-            ev["status"] = QStringLiteral("ok");
-            ev["pages"] = cbatch->pageCount();
-            ev["page_errors"] = cbatch->pageErrorCount();
-            if (cli.hasOutputProject()) {
-                ev["project"] = QFileInfo(cli.outputProjectFile()).absoluteFilePath();
-            }
-            ConsoleBatch::printJsonLine(ev);
+        // The status is "error" only when the exit code is not zero, and a warning does not change the exit code.
+        QJsonObject ev;
+        ev["event"] = QStringLiteral("run_end");
+        ev["status"] = !run_error.isEmpty() ? QStringLiteral("error")
+                       : (cbatch->warningCount() > 0 ? QStringLiteral("warning") : QStringLiteral("ok"));
+        ev["pages"] = cbatch->pageCount();
+        ev["page_errors"] = cbatch->pageErrorCount();
+        ev["warnings"] = cbatch->warningCount();
+        if (cli.hasOutputProject() && !keep_input_project) {
+            ev["project"] = QFileInfo(cli.outputProjectFile()).absoluteFilePath();
         }
+        if (cli.hasRenderPreview()) {
+            ev["preview_failures"] = preview_failures;
+        }
+        if (cli.hasDumpMasks()) {
+            ev["mask_failures"] = mask_failures;
+        }
+        if (!run_error.isEmpty()) {
+            ev["error"] = run_error;
+        }
+        ConsoleBatch::printJsonLine(ev);
     }
 
-    if (preview_failed || !load_error.isEmpty()) {
-        return 1;
-    }
-    return 0;
+    return run_error.isEmpty() ? 0 : 1;
 }

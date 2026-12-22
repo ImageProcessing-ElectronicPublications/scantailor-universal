@@ -61,6 +61,9 @@
 #include "imageproc/OrientationDetector.h"
 #include "ImageTransformation.h"
 #include "ContentBoxCollector.h"
+#include "ContentMask.h"
+#include "FilterData.h"
+#include "TaskStatus.h"
 #include "settings/ini_keys.h"
 
 #include "filters/fix_orientation/Settings.h"
@@ -79,12 +82,14 @@
 #include "filters/select_content/Filter.h"
 #include "filters/select_content/Task.h"
 #include "filters/select_content/CacheDrivenTask.h"
+#include "filters/select_content/ContentBoxFinder.h"
 #include "filters/page_layout/Settings.h"
 #include "filters/page_layout/Filter.h"
 #include "filters/page_layout/Task.h"
 #include "filters/page_layout/CacheDrivenTask.h"
 #include "filters/output/Settings.h"
 #include "filters/output/Params.h"
+#include "filters/output/OutputParams.h"
 #include "filters/output/Filter.h"
 #include "filters/output/Task.h"
 #include "filters/output/CacheDrivenTask.h"
@@ -96,6 +101,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QDomDocument>
+#include <QFile>
 #include <QRegularExpression>
 #include <stdexcept>
 #include <QJsonArray>
@@ -239,10 +245,110 @@ QImage renderPreview(
     return preview;
 }
 
+// The CLI makes the masks after the run, so that nothing can cancel them.
+class NullTaskStatus : public TaskStatus
+{
+public:
+    virtual void cancel() {}
+
+    virtual bool isCancelled() const
+    {
+        return false;
+    }
+
+    virtual void throwIfCancelled() const {}
+};
+
+// Use the GUI cache tasks, and give select_content a next task, because without it the task changes the thumbnail flags.
+IntrusivePtr<fix_orientation::CacheDrivenTask> createCollectTask(StageSequence& stages)
+{
+    IntrusivePtr<select_content::CacheDrivenTask> const select_content_task(
+        stages.selectContentFilter()->createCacheDrivenTask(
+            stages.pageLayoutFilter()->createCacheDrivenTask(
+                IntrusivePtr<output::CacheDrivenTask>()
+            )
+        )
+    );
+    return stages.fixOrientationFilter()->createCacheDrivenTask(
+               stages.pageSplitFilter()->createCacheDrivenTask(
+                   stages.deskewFilter()->createCacheDrivenTask(select_content_task)
+               )
+           );
+}
+
+// Returns false when filters 1-4 are not complete for the page.
+bool collectPage(
+    fix_orientation::CacheDrivenTask& task, select_content::Settings& sc_settings,
+    PageInfo const& page, PreviewCollector& collector)
+{
+    // A page marked for a new thumbnail still has a valid content box, so clear the mark for this pass and restore it.
+    std::unique_ptr<select_content::Params> const sc_params(sc_settings.getPageParams(page.id()));
+    bool const thumbnail_mark = sc_params.get()
+                                && (sc_params->getForceReprocess() & select_content::Params::RegenerateThumbnail);
+    if (thumbnail_mark) {
+        select_content::Params cleared(*sc_params);
+        cleared.setForceReprocess(select_content::Params::Regenerate(
+            cleared.getForceReprocess() & ~select_content::Params::RegenerateThumbnail));
+        sc_settings.setPageParams(page.id(), cleared);
+    }
+
+    try {
+        task.process(page, &collector);
+    } catch (...) {
+        // The caller can continue after an error, so the saved project must keep the mark.
+        if (thumbnail_mark) {
+            sc_settings.setPageParams(page.id(), *sc_params);
+        }
+        throw;
+    }
+    if (thumbnail_mark) {
+        sc_settings.setPageParams(page.id(), *sc_params);
+    }
+    return collector.collected();
+}
+
+// Qt maps a point (x, y) to (m11 x + m21 y + dx, m12 x + m22 y + dy).
+QJsonArray transformToJson(QTransform const& t)
+{
+    QJsonArray a;
+    a << t.m11() << t.m12() << t.m21() << t.m22() << t.dx() << t.dy();
+    return a;
+}
+
+QJsonArray polygonToJson(QPolygonF const& poly)
+{
+    QJsonArray a;
+    for (QPointF const& p : poly) {
+        QJsonArray pt;
+        pt << p.x() << p.y();
+        a << pt;
+    }
+    return a;
+}
+
+// The PNG files use white for the set pixels, so that a viewer shows the ink as light marks on black.
+bool saveMask(imageproc::BinaryImage const& mask, QString const& path)
+{
+    QImage image(mask.toQImage());
+    image.setColor(0, 0xff000000);
+    image.setColor(1, 0xffffffff);
+    // The PNG writer also writes the unused bits at the end of each row, so clear them to get the same file each time.
+    int const tail_bits = image.width() % 8;
+    if (tail_bits != 0) {
+        uchar const keep = uchar(0xff << (8 - tail_bits));
+        for (int y = 0; y < image.height(); ++y) {
+            image.scanLine(y)[image.width() / 8] &= keep;
+        }
+    }
+    return image.save(path, "PNG");
+}
+
 } // namespace
 
+static QJsonObject rectToJson(QRectF const& rect);
+
 ConsoleBatch::ConsoleBatch(std::vector<ImageFileInfo> const& images, QString const& output_directory, Qt::LayoutDirection const layout)
-    :   batch(true), debug(true), m_pageErrors(0),
+    :   batch(true), debug(true), m_pageErrors(0), m_warnings(0),
         m_ptrDisambiguator(new FileNameDisambiguator),
         m_ptrPages(new ProjectPages(images, ProjectPages::AUTO_PAGES, layout)),
         m_hasPageFilter(false), m_runEndsBeforeSelectContent(false)
@@ -256,7 +362,7 @@ ConsoleBatch::ConsoleBatch(std::vector<ImageFileInfo> const& images, QString con
 }
 
 ConsoleBatch::ConsoleBatch(QString const project_file)
-    :   batch(true), debug(true), m_pageErrors(0), m_hasPageFilter(false), m_runEndsBeforeSelectContent(false)
+    :   batch(true), debug(true), m_pageErrors(0), m_warnings(0), m_hasPageFilter(false), m_runEndsBeforeSelectContent(false)
 {
     QFile file(project_file);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -311,7 +417,8 @@ ConsoleBatch::ConsoleBatch(QString const project_file)
 IntrusivePtr<LoadFileTask>
 ConsoleBatch::createCompositeTask(
     PageInfo const& page,
-    int const last_filter_idx)
+    int const last_filter_idx,
+    IntrusivePtr<output::Task>* output_task_out)
 {
     IntrusivePtr<fix_orientation::Task> fix_orientation_task;
     IntrusivePtr<page_split::Task> page_split_task;
@@ -329,6 +436,9 @@ ConsoleBatch::createCompositeTask(
                           page.id(), m_ptrThumbnailCache, m_outFileNameGen, batch, debug
                       );
         debug = false;
+    }
+    if (output_task_out) {
+        *output_task_out = output_task;
     }
     if (last_filter_idx >= m_ptrStages->pageLayoutFilterIdx()) {
         page_layout_task = m_ptrStages->pageLayoutFilter()->createTask(
@@ -378,11 +488,12 @@ isResourcePath(QString const& path)
 }
 
 void
-ConsoleBatch::checkImageFiles() const
+ConsoleBatch::checkImageFiles()
 {
+    bool const json = CommandLine::get().isJsonProgress();
     std::set<QString> checked;
     int bad_files = 0;
-    // The run does not read the images of pages outside --pages, so they can be missing.
+    // The stages read only the images of --pages, so the other images can be missing.
     std::set<ImageId> selected_images;
     if (m_hasPageFilter) {
         for (PageId const& id : selectedPages(m_ptrPages->toPageSequence(PAGE_VIEW))) {
@@ -400,14 +511,29 @@ ConsoleBatch::checkImageFiles() const
         }
         QFileInfo const file(path);
         QString const native_path = QDir::toNativeSeparators(file.absoluteFilePath());
+        QString error;
         if (!file.exists()) {
             std::cerr << "Error: The image file does not exist: "
                       << native_path.toLocal8Bit().constData() << std::endl;
-            ++bad_files;
+            error = QStringLiteral("the image file does not exist");
         } else if (!file.isFile() || !file.isReadable()) {
             std::cerr << "Error: The image file cannot be read: "
                       << native_path.toLocal8Bit().constData() << std::endl;
-            ++bad_files;
+            error = QStringLiteral("the image file cannot be read");
+        }
+        if (error.isEmpty()) {
+            continue;
+        }
+        ++bad_files;
+        ++m_pageErrors;
+        if (json) {
+            // The CLI does this test before the first stage, thus the line has no stage and no page side.
+            QJsonObject ev;
+            ev["event"] = QStringLiteral("page_error");
+            ev["image"] = file.fileName();
+            ev["image_path"] = native_path;
+            ev["error"] = error;
+            printJsonLine(ev);
         }
     }
 
@@ -544,13 +670,13 @@ threadCount(
     // The GUI thread pool has the same limit, because each page needs much memory.
     int const max_threads = WorkerThreadPool::maxThreadCount();
     QString const value = cli.threads();
-    if (!cli.hasThreads() || value == QLatin1String("auto")) {
+    if (!cli.hasThreads() || value == QLatin1String("auto") || value == QLatin1String("0")) {
         return hasSharedOutputFiles(pages, file_names) ? 1 : autoThreadCount(cli, pages, output_settings, max_threads);
     }
     bool ok = false;
     int const threads = value.toInt(&ok);
     if (!ok || threads < 1) {
-        throw std::runtime_error("Error: --threads needs a number of 1 or more, or auto.");
+        throw std::runtime_error("Error: --threads needs a number of 0 or more, or auto.");
     }
     return hasSharedOutputFiles(pages, file_names) ? 1 : std::min(threads, max_threads);
 }
@@ -653,6 +779,7 @@ ConsoleBatch::process()
             printJsonLine(ev);
         }
 
+        bool const auto_rotation = j == m_ptrStages->outputFilterIdx() && cli.isOutputRotationAuto();
         std::mutex mutex;
         int failed_pages = 0;
         auto process_page = [&](int const page_index) {
@@ -671,16 +798,30 @@ ConsoleBatch::process()
             }
 
             IntrusivePtr<LoadFileTask> bgTask;
+            IntrusivePtr<output::Task> output_task;
             {
                 std::lock_guard<std::mutex> const lock(mutex);
                 if (cli.isVerbose()) {
                     std::cout << "\tProcessing: " << page.imageId().filePath().toLocal8Bit().constData() << "\n";
                 }
-                bgTask = createCompositeTask(page, j);
+                bgTask = createCompositeTask(page, j, &output_task);
             }
             FilterResultPtr result;
+            imageproc::OrientationResult rotation_result;
+            bool output_reused = false;
             try {
                 result = (*bgTask)();
+                output_reused = output_task && output_task->outputReused();
+                // The detector needs the finished page, thus a page that must turn goes through the output stage again.
+                if (auto_rotation && !bgTask->loadFailed() && detectOutputRotation(page.id(), rotation_result)) {
+                    IntrusivePtr<LoadFileTask> again_task;
+                    {
+                        std::lock_guard<std::mutex> const lock(mutex);
+                        again_task = createCompositeTask(page, j);
+                    }
+                    result = (*again_task)();
+                    output_reused = false;
+                }
             } catch (std::exception const& e) {
                 std::lock_guard<std::mutex> const lock(mutex);
                 ++m_pageErrors;
@@ -693,6 +834,9 @@ ConsoleBatch::process()
             }
 
             std::lock_guard<std::mutex> const lock(mutex);
+            if (auto_rotation && !bgTask->loadFailed()) {
+                m_outputRotationResults[page.id()] = rotation_result;
+            }
             bool const load_error = bgTask->loadFailed() && !isResourcePath(page.imageId().filePath());
             if (load_error) {
                 std::cerr << "Error: The image cannot be loaded: "
@@ -712,6 +856,10 @@ ConsoleBatch::process()
                 ev["error"] = QStringLiteral("cannot load the image");
             } else {
                 ev["event"] = QStringLiteral("page_done");
+                // The CLI has no image for an inserted empty page, so the output stage does not run for it.
+                if (output_task && !bgTask->loadFailed()) {
+                    ev["skipped"] = output_reused;
+                }
                 QJsonObject const res(pageResult(j, page.id()));
                 for (QJsonObject::const_iterator it = res.constBegin(); it != res.constEnd(); ++it) {
                     ev.insert(it.key(), it.value());
@@ -727,16 +875,24 @@ ConsoleBatch::process()
             break;
         }
 
-        if (check_agg_size &&
+        if ((check_agg_size || check_output_agg_size) &&
                 agg_size_before != m_ptrStages->pageLayoutFilter()->getSettings()->getAggregateHardSizeMM()) {
-            std::cerr << "Warning: the aggregate page size changed. The pages that are not in --pages"
-                      << " keep their old output size. Run stages 5-6 on all pages to make the sizes equal again."
-                      << std::endl;
-        } else if (check_output_agg_size &&
-                   agg_size_before != m_ptrStages->pageLayoutFilter()->getSettings()->getAggregateHardSizeMM()) {
-            std::cerr << "Warning: the aggregate page size changed in stage 6, because some pages had no current"
-                      << " page layout settings. Some pages can have the old output size. Run stages 5-6 again."
-                      << std::endl;
+            QString const message = check_agg_size
+                                    ? QStringLiteral("The aggregate page size changed. The pages that are not in --pages"
+                                                     " keep their old output size. Run stages 5-6 on all pages to make the sizes equal again.")
+                                    : QStringLiteral("The aggregate page size changed in stage 6, because some pages had no current"
+                                                     " page layout settings. Some pages can have the old output size. Run stages 5-6 again.");
+            ++m_warnings;
+            std::cerr << "Warning: " << message.toLocal8Bit().constData() << std::endl;
+            if (json) {
+                QJsonObject ev;
+                ev["event"] = QStringLiteral("warning");
+                ev["stage"] = j + 1;
+                ev["name"] = stageName(j);
+                ev["warning"] = QStringLiteral("aggregate_size_changed");
+                ev["message"] = message;
+                printJsonLine(ev);
+            }
         }
     }
 
@@ -765,21 +921,8 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
         throw std::runtime_error("Unable to create the preview directory.");
     }
 
-    // Use the GUI cache tasks, and give select_content a next task, because without it the task changes the thumbnail flags.
-    IntrusivePtr<select_content::CacheDrivenTask> const select_content_task(
-        m_ptrStages->selectContentFilter()->createCacheDrivenTask(
-            m_ptrStages->pageLayoutFilter()->createCacheDrivenTask(
-                IntrusivePtr<output::CacheDrivenTask>()
-            )
-        )
-    );
-    IntrusivePtr<fix_orientation::CacheDrivenTask> const task(
-        m_ptrStages->fixOrientationFilter()->createCacheDrivenTask(
-            m_ptrStages->pageSplitFilter()->createCacheDrivenTask(
-                m_ptrStages->deskewFilter()->createCacheDrivenTask(select_content_task)
-            )
-        )
-    );
+    IntrusivePtr<fix_orientation::CacheDrivenTask> const task(createCollectTask(*m_ptrStages));
+    select_content::Settings& sc_settings = *m_ptrStages->selectContentFilter()->getSettings();
 
     QSettings const settings;
     QColor const content_color(
@@ -800,24 +943,8 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
             QFileInfo(m_outFileNameGen.fileNameFor(page.id())).completeBaseName() + ".png"
         );
 
-        // A page marked for a new thumbnail still has a valid content box, so clear the mark for this pass and restore it.
-        select_content::Settings* const sc_settings = m_ptrStages->selectContentFilter()->getSettings();
-        std::unique_ptr<select_content::Params> const sc_params(sc_settings->getPageParams(page.id()));
-        bool const thumbnail_mark = sc_params.get()
-                                    && (sc_params->getForceReprocess() & select_content::Params::RegenerateThumbnail);
-        if (thumbnail_mark) {
-            select_content::Params cleared(*sc_params);
-            cleared.setForceReprocess(select_content::Params::Regenerate(
-                cleared.getForceReprocess() & ~select_content::Params::RegenerateThumbnail));
-            sc_settings->setPageParams(page.id(), cleared);
-        }
-
         PreviewCollector collector;
-        task->process(page, &collector);
-        if (thumbnail_mark) {
-            sc_settings->setPageParams(page.id(), *sc_params);
-        }
-        if (!collector.collected()) {
+        if (!collectPage(*task, sc_settings, page, collector)) {
             // A run that ends before filter 4 cannot make a content box, so only that run gives a note and not an error.
             if (m_runEndsBeforeSelectContent) {
                 std::cerr << "Note: no preview for " << file_name.toLocal8Bit().constData()
@@ -831,9 +958,7 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
         }
 
         QRectF page_rect;
-        std::unique_ptr<select_content::Params> const params(
-            m_ptrStages->selectContentFilter()->getSettings()->getPageParams(page.id())
-        );
+        std::unique_ptr<select_content::Params> const params(sc_settings.getPageParams(page.id()));
         if (params.get()) {
             page_rect = params->pageRect();
         }
@@ -858,6 +983,172 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
             ++failures;
         } else if (cli.isVerbose()) {
             std::cout << "Preview: " << path.toLocal8Bit().constData() << "\n";
+        }
+    }
+
+    return failures;
+}
+
+int
+ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
+{
+    CommandLine const& cli = CommandLine::get();
+    QDir const dir(directory);
+    if (!dir.mkpath(".")) {
+        throw std::runtime_error("Unable to create the mask directory.");
+    }
+
+    IntrusivePtr<fix_orientation::CacheDrivenTask> const task(createCollectTask(*m_ptrStages));
+    select_content::Settings& sc_settings = *m_ptrStages->selectContentFilter()->getSettings();
+    NullTaskStatus const status;
+
+    int failures = 0;
+    ImageId loaded_image_id;
+    QImage image;
+    PageSequence const pages(m_ptrPages->toPageSequence(PAGE_VIEW));
+    std::set<PageId> const selection = selectedPages(pages);
+    for (PageInfo const& page : pages) {
+        if (selection.count(page.id()) == 0) {
+            continue;
+        }
+        QString const stem(QFileInfo(m_outFileNameGen.fileNameFor(page.id())).completeBaseName());
+        QString error;
+        try {
+            PreviewCollector collector;
+            std::unique_ptr<select_content::Params> params;
+            if (collectPage(*task, sc_settings, page, collector)) {
+                params = sc_settings.getPageParams(page.id());
+            }
+            if (!params.get()) {
+                throw std::runtime_error("filters 1-4 are not complete for this page");
+            }
+
+            // The two pages of a split image use the same image, thus load it one time only.
+            if (!(loaded_image_id == page.imageId())) {
+                image = ImageLoader::load(page.imageId());
+                loaded_image_id = page.imageId();
+            }
+            if (image.isNull()) {
+                throw std::runtime_error("cannot load the image");
+            }
+
+            // Filter 4 gets the image with the transformation of filter 3, so the masks repeat that step.
+            ImageTransformation const& xform = collector.xform();
+            FilterData data(FilterData(page.imageId().filePath(), image), xform);
+            data.setBlackOnWhite(params->dependencies().isBlackOnWhite());
+
+            // Use the same image as select_content::Task, so that the mask is the one that the content snap uses.
+            ContentMask const content_mask(data.grayImageBlackOnWhite(), xform, status);
+            if (content_mask.isNull()) {
+                throw std::runtime_error("the page area is empty");
+            }
+            select_content::ContentBoxFinder::Masks finder_masks;
+            select_content::ContentBoxFinder::findContentBox(status, data, params->pageRect(), 0, &finder_masks);
+
+            ImageTransformation xform150(xform);
+            xform150.preScaleToDpi(Dpi(150, 150));
+            QRect const mask_rect(xform150.resultingRect().toRect());
+            QTransform const original_to_mask(
+                xform150.transform() * QTransform::fromTranslate(-mask_rect.left(), -mask_rect.top())
+            );
+            QTransform const page_to_mask(xform.transformBack() * original_to_mask);
+
+            QJsonObject files;
+            QString const content_file(stem + "_content.png");
+            if (!saveMask(content_mask.image(), dir.filePath(content_file))) {
+                write_failed = true;
+                throw std::runtime_error("cannot write " + std::string(content_file.toLocal8Bit().constData()));
+            }
+            files["content"] = content_file;
+            if (!finder_masks.text.isNull()) {
+                QString const text_file(stem + "_text.png");
+                if (!saveMask(finder_masks.text, dir.filePath(text_file))) {
+                    write_failed = true;
+                    throw std::runtime_error("cannot write " + std::string(text_file.toLocal8Bit().constData()));
+                }
+                files["text"] = text_file;
+            }
+            if (!finder_masks.garbage.isNull()) {
+                QString const garbage_file(stem + "_garbage.png");
+                if (!saveMask(finder_masks.garbage, dir.filePath(garbage_file))) {
+                    write_failed = true;
+                    throw std::runtime_error("cannot write " + std::string(garbage_file.toLocal8Bit().constData()));
+                }
+                files["garbage"] = garbage_file;
+            }
+
+            QJsonObject size;
+            size["width"] = image.width();
+            size["height"] = image.height();
+            QJsonObject dpi;
+            dpi["x"] = xform.origDpi().horizontal();
+            dpi["y"] = xform.origDpi().vertical();
+            QJsonObject mask;
+            mask["width"] = content_mask.image().width();
+            mask["height"] = content_mask.image().height();
+            mask["dpi"] = 150;
+            mask["files"] = files;
+
+            QJsonObject transforms;
+            transforms["original_to_page"] = transformToJson(xform.transform());
+            transforms["original_to_mask"] = transformToJson(original_to_mask);
+            transforms["page_to_mask"] = transformToJson(page_to_mask);
+
+            QRectF const& content_rect = params->contentRect();
+            QJsonObject page_box;
+            page_box["page"] = rectToJson(params->pageRect());
+            page_box["mask"] = rectToJson(page_to_mask.mapRect(params->pageRect()));
+            QJsonObject content_box;
+            content_box["empty"] = content_rect.isEmpty();
+            if (!content_rect.isEmpty()) {
+                content_box["page"] = rectToJson(content_rect);
+                content_box["mask"] = rectToJson(page_to_mask.mapRect(content_rect));
+            }
+
+            QJsonObject out;
+            out["stem"] = stem;
+            out["image"] = QFileInfo(page.imageId().filePath()).absoluteFilePath();
+            out["image_page"] = page.imageId().page();
+            out["sub_page"] = page.id().subPageAsString();
+            out["image_size"] = size;
+            out["dpi"] = dpi;
+            out["rotation"] = xform.preRotation().toDegrees();
+            out["deskew_angle"] = xform.postRotation();
+            out["crop_area"] = polygonToJson(xform.preCropArea());
+            out["crop_area_mask"] = polygonToJson(page_to_mask.map(xform.resultingPreCropArea()));
+            out["mask"] = mask;
+            out["transforms"] = transforms;
+            out["page_box"] = page_box;
+            out["content_box"] = content_box;
+            out["content_mode"] = params->mode() == MODE_AUTO ? QStringLiteral("auto") : QStringLiteral("manual");
+
+            QFile json_file(dir.filePath(stem + ".json"));
+            if (!json_file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                    || json_file.write(QJsonDocument(out).toJson(QJsonDocument::Indented)) < 0) {
+                write_failed = true;
+                throw std::runtime_error("cannot write " + std::string((stem + ".json").toLocal8Bit().constData()));
+            }
+            if (cli.isVerbose()) {
+                std::cout << "Masks: " << dir.filePath(stem).toLocal8Bit().constData() << "\n";
+            }
+        } catch (std::exception const& e) {
+            error = QString::fromLocal8Bit(e.what());
+        }
+
+        if (!error.isEmpty()) {
+            ++failures;
+            ++m_warnings;
+            std::cerr << "Warning: no masks for " << stem.toLocal8Bit().constData() << ": "
+                      << error.toLocal8Bit().constData() << std::endl;
+            if (cli.isJsonProgress()) {
+                QJsonObject ev;
+                ev["event"] = QStringLiteral("warning");
+                ev["warning"] = QStringLiteral("dump_masks_failed");
+                ev["image"] = QFileInfo(page.imageId().filePath()).fileName();
+                ev["side"] = page.id().subPageAsString();
+                ev["message"] = QStringLiteral("No masks for %1: %2").arg(stem, error);
+                printJsonLine(ev);
+            }
         }
     }
 
@@ -1106,6 +1397,19 @@ modeToString(AutoManualMode mode)
     return mode == MODE_MANUAL ? QStringLiteral("manual") : QStringLiteral("auto");
 }
 
+// A page without a decision gets null, so that a script can tell it from a decision for 0 degrees.
+static void
+addDetectionResult(QJsonObject& res, char const* key, imageproc::OrientationResult const& result)
+{
+    res[QLatin1String(key)] = result.isDecided() ? QJsonValue(result.angle()) : QJsonValue();
+    res["confidence"] = std::round(result.confidence() * 1000.0) / 1000.0;
+    res["reason"] = result.reason();
+    // The shape of a scan without text shows why the book rotation was used or not.
+    if (result.shapeAxis() >= 0) {
+        res["shape_axis"] = result.shapeAxis();
+    }
+}
+
 QJsonObject
 ConsoleBatch::pageResult(int idx, PageId const& page_id) const
 {
@@ -1113,6 +1417,11 @@ ConsoleBatch::pageResult(int idx, PageId const& page_id) const
     if (idx == m_ptrStages->fixOrientationFilterIdx()) {
         res["rotation"] = m_ptrStages->fixOrientationFilter()->getSettings()
                           ->getRotationFor(page_id.imageId()).toDegrees();
+        std::map<ImageId, imageproc::OrientationResult>::const_iterator const it(
+            m_orientationResults.find(page_id.imageId()));
+        if (it != m_orientationResults.end()) {
+            addDetectionResult(res, "orientation_detected", it->second);
+        }
     } else if (idx == m_ptrStages->pageSplitFilterIdx()) {
         page_split::Settings::Record const record(
             m_ptrStages->pageSplitFilter()->getSettings()->getPageRecord(page_id.imageId()));
@@ -1136,6 +1445,9 @@ ConsoleBatch::pageResult(int idx, PageId const& page_id) const
         if (params) {
             res["angle"] = params->deskewAngle();
             res["mode"] = modeToString(params->mode());
+            if (!params->estimator().isEmpty()) {
+                res["estimator"] = params->estimator();
+            }
         }
     } else if (idx == m_ptrStages->selectContentFilterIdx()) {
         std::unique_ptr<select_content::Params> const params(
@@ -1173,6 +1485,26 @@ ConsoleBatch::pageResult(int idx, PageId const& page_id) const
             res["color_mode"] = QStringLiteral("mixed");
             break;
         }
+        output::GrayscaleFirst const grayscale_first = params.colorParams().colorGrayscaleOptions().grayscaleFirst();
+        res["grayscale_first"] = grayscale_first == output::GRAYSCALE_FIRST_ON ? QStringLiteral("on")
+                                 : grayscale_first == output::GRAYSCALE_FIRST_AUTO ? QStringLiteral("auto")
+                                 : QStringLiteral("off");
+        std::unique_ptr<output::OutputParams> const output_params(
+            m_ptrStages->outputFilter()->getSettings()->getOutputParams(page_id));
+        if (output_params && output_params->outputImageParams().grayscaleMeasured()) {
+            res["grayscale_detected"] = output_params->outputImageParams().grayscaleDetected();
+            double const chroma = output_params->outputImageParams().grayscaleChroma();
+            // A null chroma means that the page had too few mid-tone pixels for a measurement.
+            res["chroma"] = chroma >= 0.0 ? QJsonValue(qRound(chroma * 10.0) / 10.0) : QJsonValue();
+        }
+        if (params.outputRotation() != 0) {
+            res["output_rotation"] = params.outputRotation();
+        }
+        std::map<PageId, imageproc::OrientationResult>::const_iterator const it(
+            m_outputRotationResults.find(page_id));
+        if (it != m_outputRotationResults.end()) {
+            addDetectionResult(res, "output_rotation_detected", it->second);
+        }
     }
     return res;
 }
@@ -1203,6 +1535,10 @@ ConsoleBatch::setupFixOrientation(std::set<PageId> allPages)
 
     if (cli.hasOrientation() && cli.getOrientation() == CommandLine::AUTO_ORIENTATION) {
         setupAutoOrientation(allPages);
+        return;
+    }
+    // The value "none" keeps the rotations of the project, as a run without the option does.
+    if (cli.getOrientation() == CommandLine::TOP) {
         return;
     }
 
@@ -1249,11 +1585,22 @@ ConsoleBatch::setupAutoOrientation(std::set<PageId> const& pages)
     CommandLine const& cli = CommandLine::get();
     std::set<ImageId> images;
     for (PageId const& page : pages) {
-        images.insert(page.imageId());
+        if (!isResourcePath(page.imageId().filePath())) {
+            images.insert(page.imageId());
+        }
+    }
+    // With --pages, the other scans still vote for the book rotation, so that a sideways table keeps that rotation.
+    std::set<ImageId> voters(images);
+    if (m_hasPageFilter) {
+        for (PageInfo const& page : m_ptrPages->toPageSequence(IMAGE_VIEW)) {
+            if (!isResourcePath(page.imageId().filePath())) {
+                voters.insert(page.imageId());
+            }
+        }
     }
 
     // The detector sees the whole scan before the split, so both pages of a spread get the same rotation.
-    std::vector<ImageId> const ids(images.begin(), images.end());
+    std::vector<ImageId> const ids(voters.begin(), voters.end());
     std::vector<OrientationResult> results;
     for (ImageId const& image_id : ids) {
         // One bad file must not stop the run, so it only gets no decision.
@@ -1272,7 +1619,11 @@ ConsoleBatch::setupAutoOrientation(std::set<PageId> const& pages)
 
     fix_orientation::Settings* const settings = m_ptrStages->fixOrientationFilter()->getSettings();
     for (size_t i = 0; i < ids.size(); ++i) {
+        if (images.count(ids[i]) == 0) {
+            continue;
+        }
         OrientationResult const& result = results[i];
+        m_orientationResults[ids[i]] = result;
         if (cli.isVerbose()) {
             std::cout << "Orientation: " << ids[i].filePath().toLocal8Bit().constData() << " ";
             if (result.isDecided()) {
@@ -1289,6 +1640,36 @@ ConsoleBatch::setupAutoOrientation(std::set<PageId> const& pages)
             settings->applyRotation(ids[i], rotationFromDegrees(result.angle()));
         }
     }
+}
+
+// Returns true when the page needs another output rotation, and the settings then already have the new value.
+bool
+ConsoleBatch::detectOutputRotation(PageId const& page_id, imageproc::OrientationResult& result)
+{
+    using imageproc::OrientationDetector;
+    using imageproc::OrientationResult;
+
+    output::Settings* const settings = m_ptrStages->outputFilter()->getSettings();
+    QImage const out_image(ImageLoader::load(m_outFileNameGen.filePathFor(page_id), 0));
+    result = out_image.isNull()
+             ? OrientationResult(0, 0.0, false, QStringLiteral("no output file"))
+             : OrientationDetector::detect(out_image);
+    if (!result.isDecided()) {
+        return false;
+    }
+
+    // The file on disk already has its old rotation, so the detected angle adds to it.
+    std::unique_ptr<output::OutputParams> const stored(settings->getOutputParams(page_id));
+    int const current = settings->getParams(page_id).outputRotation();
+    int const file_rotation = stored ? stored->outputImageParams().outputRotation() : current;
+    int const target = (file_rotation + result.angle()) % 360;
+    // The report gives the rotation that the page needs, because a value relative to the file would mislead the user.
+    result = OrientationResult(target, result.confidence(), true, result.reason());
+    if (target == current) {
+        return false;
+    }
+    settings->setOutputRotation(page_id, target);
+    return true;
 }
 
 void
@@ -1546,7 +1927,8 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
         if (cli.hasDepthPerception()) {
             params.setDepthPerception(cli.getDepthPerception());
         }
-        if (cli.hasOutputRotation()) {
+        // With auto, the page keeps its rotation until the detector sees the finished output page.
+        if (cli.hasOutputRotation() && !cli.isOutputRotationAuto()) {
             params.setOutputRotation(cli.getOutputRotation());
         }
 

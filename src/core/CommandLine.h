@@ -191,6 +191,19 @@ public:
     {
         return m_options.value("render-preview");
     }
+    // As with --render-preview, an option without a directory is an error that main() reports.
+    bool dumpMasksGiven() const
+    {
+        return contains("dump-masks");
+    }
+    bool hasDumpMasks() const
+    {
+        return contains("dump-masks") && !m_options["dump-masks"].isEmpty();
+    }
+    QString getDumpMasksDirectory() const
+    {
+        return m_options.value("dump-masks");
+    }
     bool hasRenderPreviewSize() const
     {
         return contains("render-preview-size");
@@ -493,6 +506,10 @@ public:
     {
         return m_outputRotation;
     }
+    bool isOutputRotationAuto() const
+    {
+        return m_outputRotationAuto;
+    }
     float getMatchLayoutTolerance() const
     {
         return m_matchLayoutTolerance;
@@ -596,6 +613,7 @@ private:
     output::DewarpingMode m_dewarpingMode;
     bool m_deskewPictures = false;
     int m_outputRotation = 0;
+    bool m_outputRotationAuto = false;
     output::DespeckleLevel m_despeckleLevel;
     output::DepthPerception m_depthPerception;
     float m_matchLayoutTolerance;

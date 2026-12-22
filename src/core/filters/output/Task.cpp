@@ -155,7 +155,8 @@ Task::Task(IntrusivePtr<Filter> const& filter,
         m_debug(debug),
         m_keep_orig_fore_subscan(keep_orig_fore_subscan),
 //Original_Foreground_Mixed
-        m_p_orig_fore_subscan(p_orig_fore_subscan)
+        m_p_orig_fore_subscan(p_orig_fore_subscan),
+        m_outputReused(false)
 {
     if (debug) {
         m_ptrDbg.reset(new DebugImages);
@@ -231,16 +232,19 @@ Task::process(
     // The output generator gets only ON or OFF, because the automatic detection happens here.
     ColorParams generator_color_params(params.colorParams());
     ColorGrayscaleOptions generator_cgo(generator_color_params.colorGrayscaleOptions());
+    bool grayscale_measured = false;
+    double grayscale_chroma = -1.0;
+    bool grayscale_detected = false;
     if (generator_color_params.colorMode() != ColorParams::BLACK_AND_WHITE
             && generator_cgo.grayscaleFirst() == GRAYSCALE_FIRST_AUTO) {
         QRectF area(content_rect_phys.boundingRect());
         if (area.isEmpty()) {
             area = data.xform().transformBack().map(data.xform().resultingPreCropArea()).boundingRect();
         }
-        double const chroma = GrayscaleDetector::measureChroma(data.origImage(), area);
-        generator_cgo.setGrayscaleFirst(
-            GrayscaleDetector::isGrayscale(chroma) ? GRAYSCALE_FIRST_ON : GRAYSCALE_FIRST_OFF
-        );
+        grayscale_measured = true;
+        grayscale_chroma = GrayscaleDetector::measureChroma(data.origImage(), area);
+        grayscale_detected = GrayscaleDetector::isGrayscale(grayscale_chroma);
+        generator_cgo.setGrayscaleFirst(grayscale_detected ? GRAYSCALE_FIRST_ON : GRAYSCALE_FIRST_OFF);
     }
     // A gray original has nothing to convert, so it keeps its ICC profile as before.
     if (generator_cgo.grayscaleFirst() == GRAYSCALE_FIRST_ON && data.origImage().allGray()) {
@@ -296,6 +300,9 @@ Task::process(
         params.depthPerception(), params.despeckleLevel(),
         tiff_compression.bwName, tiff_compression.colorName);
     new_output_image_params.setBlackOnWhite(params.isBlackOnWhite());
+    if (grayscale_measured) {
+        new_output_image_params.setGrayscaleDetection(grayscale_chroma, grayscale_detected);
+    }
     int const output_rotation = params.outputRotation();
     new_output_image_params.setOutputRotation(output_rotation);
 
@@ -380,6 +387,15 @@ Task::process(
         }
 
         if (!stored_output_params->outputImageParams().matches(new_output_image_params)) {
+            need_reprocess = true;
+            break;
+        }
+
+        // Only this task measures the page, so matches() and the thumbnails do not compare the result.
+        if (stored_output_params->outputImageParams().grayscaleMeasured()
+                != new_output_image_params.grayscaleMeasured()
+                || stored_output_params->outputImageParams().grayscaleDetected()
+                != new_output_image_params.grayscaleDetected()) {
             need_reprocess = true;
             break;
         }
@@ -471,6 +487,8 @@ Task::process(
             need_reprocess = speckles_img.isNull();
         }
     }
+
+    m_outputReused = !need_reprocess;
 
     if (need_reprocess) {
         // Even in batch processing mode we should still write automask, because it
@@ -707,6 +725,8 @@ Task::UiUpdater::updateUI(FilterUiInterface* ui)
     if (m_batchProcessing) {
         return;
     }
+
+    opt_widget->setAutoRotationImage(m_pageId, m_outputImage);
 
     int const output_rotation = m_params.outputRotation();
 

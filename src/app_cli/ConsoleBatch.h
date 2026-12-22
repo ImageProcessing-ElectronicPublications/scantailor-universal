@@ -23,6 +23,7 @@
 
 #include <QString>
 #include <QJsonObject>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <vector>
@@ -42,8 +43,14 @@
 #include "StageSequence.h"
 #include "PageSelectionAccessor.h"
 #include "ProjectReader.h"
+#include "imageproc/OrientationDetector.h"
 
 class LoadFileTask;
+
+namespace output
+{
+class Task;
+}
 
 // The good pages of a run with a bad image keep their results, so the caller still writes the previews and the project.
 class PageLoadError : public std::runtime_error
@@ -69,13 +76,19 @@ public:
     {
         return m_pageErrors;
     }
+    int warningCount() const
+    {
+        return m_warnings;
+    }
 
     static void printJsonLine(QJsonObject const& obj);
     int renderPreviews(QString const& directory, int max_size);
+    int dumpMasks(QString const& directory, bool& write_failed);
 private:
     bool batch;
     bool debug;
     int m_pageErrors;
+    int m_warnings;
     IntrusivePtr<FileNameDisambiguator> m_ptrDisambiguator;
     IntrusivePtr<ProjectPages> m_ptrPages;
     IntrusivePtr<StageSequence> m_ptrStages;
@@ -86,6 +99,8 @@ private:
     bool m_runEndsBeforeSelectContent;
     std::set<PageId> m_filterPages;
     std::set<ImageId> m_filterImages;
+    std::map<ImageId, imageproc::OrientationResult> m_orientationResults;
+    std::map<PageId, imageproc::OrientationResult> m_outputRotationResults;
 
     void parsePageFilter(QString const& value, bool split_in_run);
     std::set<PageId> selectedPages(PageSequence const& pages) const;
@@ -93,20 +108,22 @@ private:
     void setupFilter(int idx, std::set<PageId> allPages);
     void setupFixOrientation(std::set<PageId> allPages);
     void setupAutoOrientation(std::set<PageId> const& pages);
+    bool detectOutputRotation(PageId const& page_id, imageproc::OrientationResult& result);
     void setupPageSplit(std::set<PageId> allPages);
     void setupDeskew(std::set<PageId> allPages);
     void setupSelectContent(std::set<PageId> allPages);
     void setupPageLayout(std::set<PageId> allPages);
     void setupOutput(std::set<PageId> allPages);
 
-    void checkImageFiles() const;
+    void checkImageFiles();
 
     QString stageName(int idx) const;
     QJsonObject pageResult(int idx, PageId const& page_id) const;
 
     IntrusivePtr<LoadFileTask> createCompositeTask(
         PageInfo const& page,
-        int const last_filter_idx
+        int const last_filter_idx,
+        IntrusivePtr<output::Task>* output_task_out = nullptr
     );
 };
 

@@ -134,6 +134,7 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "output-project";
     opts << "render-preview";
     opts << "render-preview-size";
+    opts << "dump-masks";
     opts << "save-project";
     opts << "output-dir";
     opts << "tiff-compression";
@@ -450,7 +451,10 @@ CommandLine::printHelp()
     std::cout << "\t\t\t\t\t\t   all other text (also --verbose text) goes to stderr;" << std::endl;
     std::cout << "\t\t\t\t\t\t   \"pages\" is the number of pages of the stage in this run, and \"index\" is the" << std::endl;
     std::cout << "\t\t\t\t\t\t   0-based position of the page in the project pages of that stage;" << std::endl;
-    std::cout << "\t\t\t\t\t\t   when filter 2 splits an image in the run, the later stages count each half." << std::endl;
+    std::cout << "\t\t\t\t\t\t   \"warning\" lines tell about problems that do not stop the run; then the status in the" << std::endl;
+    std::cout << "\t\t\t\t\t\t   \"run_end\" line is \"warning\" and the exit code stays 0; other values: ok, error;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   when filter 2 splits an image in the run, the later stages count each half;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   \"skipped\":true in an output page_done line: the output file was current" << std::endl;
     std::cout << "\t--language=<cs|de|...>\t-- default: language in settings file or system language if it's missing" << std::endl;
     std::cout << "\t--layout=, -l=<0|1|1.5|2>\t\t-- default: 0" << std::endl;
     std::cout << "\t\t\t  0: auto detect" << std::endl;
@@ -459,7 +463,8 @@ CommandLine::printHelp()
     std::cout << "\t\t\t  2: two page layout" << std::endl;
     std::cout << "\t--layout-direction=, -ld=<lr|rl>\t-- default: lr" << std::endl;
     std::cout << "\t--orientation=<left|right|upsidedown|none|auto>\n\t\t\t\t\t\t-- default: none" << std::endl;
-    std::cout << "\t\t\t\t\t\t   auto: find the rotation of each image from its text; an image without a clear result keeps its rotation" << std::endl;
+    std::cout << "\t\t\t\t\t\t   auto: find the rotation of each image from its text; an image without a clear result keeps its rotation;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   with --pages, it also reads the other images of the project to find the book rotation" << std::endl;
     std::cout << "\t--detect-orientation=<list file>\t-- print one JSON line with the detected rotation for each image path in the file," << std::endl;
     std::cout << "\t\t\t\t\t\t   one path (or path, tab, page) per line, and stop; it needs no project and no output directory" << std::endl;
     std::cout << "\t--rotate=<0.0...360.0>\t\t\t-- it also sets deskew to manual mode" << std::endl;
@@ -523,20 +528,22 @@ CommandLine::printHelp()
     std::cout << "\t--filling-color=<background|white|black>\t-- color mode only; default: background" << std::endl;
     std::cout << "\t--grayscale-first[=<true|false|auto>]\t-- color and mixed modes only: convert the original image to grayscale" << std::endl;
     std::cout << "\t\t\t\t\t\t   before all other output steps, so that the output file is grayscale; default: false." << std::endl;
-    std::cout << "\t\t\t\t\t\t   auto: convert only the pages where the pictures have no color." << std::endl;
+    std::cout << "\t\t\t\t\t\t   auto: convert only the pages where the pictures have no color;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   --json-progress then gives grayscale_detected and chroma in the page_done lines." << std::endl;
     std::cout << "\t\t\t\t\t\t   --white-margins, --normalize-illumination and the layer options reset it, so give it again with them." << std::endl;
     std::cout << "\t--threshold=<n>\t\t\t\t-- n<0 thinner, n>0 thicker; default: 0" << std::endl;
     std::cout << "\t--despeckle=<off|cautious|normal|aggressive>\n\t\t\t\t\t\t-- default: normal" << std::endl;
     std::cout << "\t--dewarping=<off|auto>\t\t\t-- default: off" << std::endl;
     std::cout << "\t--depth-perception=<1.0...3.0>\t\t-- default: 2.0" << std::endl;
-    std::cout << "\t--output-rotate=<0|90|180|270>\t\t-- turns only the final output image clockwise, for example a sideways table;" << std::endl;
+    std::cout << "\t--output-rotate=<0|90|180|270|auto>\t-- turns only the final output image clockwise, for example a sideways table;" << std::endl;
     std::cout << "\t\t\t\t\t\t   filters 1-5 keep the book orientation. With 90 or 270, width and height swap. default: 0" << std::endl;
+    std::cout << "\t\t\t\t\t\t   auto: find the rotation from the text of each output page; a page without a clear result keeps its rotation" << std::endl;
     std::cout << "\t--start-filter=<1...6>\t\t\t-- default: 4" << std::endl;
     std::cout << "\t--end-filter=<1...6>\t\t\t-- default: 6" << std::endl;
     std::cout << "\t--output-project=, -o=<project_name>" << std::endl;
     std::cout << "\t--threads=, -j=<n|auto>\t\t\t-- process n pages at the same time; default: auto, one page for each logical processor," << std::endl;
     std::cout << "\t\t\t\t\t\t   but at most one page for each GB of free memory, and fewer for large scans; with n > 1, each page uses one thread;" << std::endl;
-    std::cout << "\t\t\t\t\t\t   n is at most the number of logical processors, and 2 on 32-bit builds" << std::endl;
+    std::cout << "\t\t\t\t\t\t   n is at most the number of logical processors, and 2 on 32-bit builds; 0 is the same as auto" << std::endl;
     std::cout << "\t--pages=<file>[:L|R]|[#]<index>[-<index>][;...]" << std::endl;
     std::cout << "\t\t\t\t\t\t-- process only these pages; other pages keep their page settings and output files" << std::endl;
     std::cout << "\t\t\t\t\t\t   <file>: image name, or path (relative to the project) when names repeat;" << std::endl;
@@ -549,6 +556,9 @@ CommandLine::printHelp()
     std::cout << "\t--render-preview=<directory>\t\t-- after the last filter, write a PNG for each page of the run to the directory:" << std::endl;
     std::cout << "\t\t\t\t\t\t   the image after filters 1-3 with the page box and the content box of filter 4" << std::endl;
     std::cout << "\t\t--render-preview-size=<pixels>\t-- maximum length of the long side of a preview; default: 1200" << std::endl;
+    std::cout << "\t--dump-masks=<directory>\t\t-- after the last filter, write the 150 DPI analysis masks of filter 4 for each page of the run:" << std::endl;
+    std::cout << "\t\t\t\t\t\t   <page>_content.png (the ink), <page>_text.png and <page>_garbage.png (white = set)," << std::endl;
+    std::cout << "\t\t\t\t\t\t   and <page>.json with the transforms between the scan, the page and the masks" << std::endl;
     std::cout << "\t--output-dir=<dir>\t\t\t-- the same as the output_directory argument; made if missing" << std::endl;
     std::cout << "\t--save-project[=<project_name>]\t\t-- without a name: write back to the input project" << std::endl;
     std::cout << "\t--tiff-compression=<lzw|deflate|packbits|jpeg|none|default>" << std::endl;
@@ -863,6 +873,8 @@ CommandLine::fetchOrientation()
         orient = UPSIDEDOWN;
     } else if (cli_orient == "auto") {
         orient = AUTO_ORIENTATION;
+    } else if (cli_orient == "none") {
+        orient = TOP;
     } else {
         std::cout << "Wrong orientation " << m_options.value("orientation").toLocal8Bit().constData() << std::endl;
         exit(1);
@@ -972,11 +984,15 @@ CommandLine::fetchOutputRotation()
     }
 
     QString const value = m_options.value("output-rotate");
+    if (value == "auto") {
+        m_outputRotationAuto = true;
+        return 0;
+    }
     bool ok = false;
     int const degrees = value.toInt(&ok);
     if (!ok || (degrees != 0 && degrees != 90 && degrees != 180 && degrees != 270)) {
         std::cout << "Wrong output rotation " << value.toLocal8Bit().constData()
-                  << ", use 0, 90, 180 or 270" << std::endl;
+                  << ", use 0, 90, 180, 270 or auto" << std::endl;
         exit(1);
     }
 

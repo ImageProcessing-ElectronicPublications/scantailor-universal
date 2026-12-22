@@ -574,21 +574,23 @@ Task::process(
         m_ptrThumbnailCache->recreateThumbnail(ImageId(out_file_path), file_img);
     }
 
-    QImage despeckle_src(out_img);
-    if (!params.isBlackOnWhite()) {
-        // The speckles are dark pixels, so show the page with dark content on a light background.
-        despeckle_src.invertPixels();
-    }
-    DespeckleState const despeckle_state(
-        despeckle_src, speckles_img, params.despeckleLevel(), params.outputDpi()
-    );
-
+    DespeckleState despeckle_state;
     DespeckleVisualization despeckle_visualization;
-    if (m_lastTab == TAB_DESPECKLING) {
-        // Because constructing DespeckleVisualization takes a noticeable
-        // amount of time, we only do it if we are sure we'll need it.
-        // Otherwise it will get constructed on demand.
-        despeckle_visualization = despeckle_state.visualize();
+    if (!m_batchProcessing) {
+        // Only the Despeckling tab uses this state, and a batch run does not show the tab.
+        QImage despeckle_src(out_img);
+        if (!params.isBlackOnWhite()) {
+            // The speckles are dark pixels, so show the page with dark content on a light background.
+            despeckle_src.invertPixels();
+        }
+        despeckle_state = DespeckleState(
+                              despeckle_src, speckles_img, params.despeckleLevel(), params.outputDpi()
+                          );
+
+        if (m_lastTab == TAB_DESPECKLING) {
+            // This takes much time, so for the other tabs the program does it only when the user opens the Despeckling tab.
+            despeckle_visualization = despeckle_state.visualize();
+        }
     }
 
     if (CommandLine::get().isGui()) {

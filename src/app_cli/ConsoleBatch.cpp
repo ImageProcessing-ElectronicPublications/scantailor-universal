@@ -674,6 +674,7 @@ ConsoleBatch::process()
             printJsonLine(ev);
         }
 
+        bool const auto_rotation = j == m_ptrStages->outputFilterIdx() && cli.isOutputRotationAuto();
         std::mutex mutex;
         int failed_pages = 0;
         auto process_page = [&](int const page_index) {
@@ -701,8 +702,21 @@ ConsoleBatch::process()
                 bgTask = createCompositeTask(page, j, &output_task);
             }
             FilterResultPtr result;
+            imageproc::OrientationResult rotation_result;
+            bool output_reused = false;
             try {
                 result = (*bgTask)();
+                output_reused = output_task && output_task->outputReused();
+                // The detector needs the finished page, thus a page that must turn goes through the output stage again.
+                if (auto_rotation && !bgTask->loadFailed() && detectOutputRotation(page.id(), rotation_result)) {
+                    IntrusivePtr<LoadFileTask> again_task;
+                    {
+                        std::lock_guard<std::mutex> const lock(mutex);
+                        again_task = createCompositeTask(page, j);
+                    }
+                    result = (*again_task)();
+                    output_reused = false;
+                }
             } catch (std::exception const& e) {
                 std::lock_guard<std::mutex> const lock(mutex);
                 ++m_pageErrors;
@@ -715,6 +729,9 @@ ConsoleBatch::process()
             }
 
             std::lock_guard<std::mutex> const lock(mutex);
+            if (auto_rotation && !bgTask->loadFailed()) {
+                m_outputRotationResults[page.id()] = rotation_result;
+            }
             bool const load_error = bgTask->loadFailed() && !isResourcePath(page.imageId().filePath());
             if (load_error) {
                 std::cerr << "Error: The image cannot be loaded: "
@@ -736,7 +753,7 @@ ConsoleBatch::process()
                 ev["event"] = QStringLiteral("page_done");
                 // The CLI has no image for an inserted empty page, so the output stage does not run for it.
                 if (output_task && !bgTask->loadFailed()) {
-                    ev["skipped"] = output_task->outputReused();
+                    ev["skipped"] = output_reused;
                 }
                 QJsonObject const res(pageResult(j, page.id()));
                 for (QJsonObject::const_iterator it = res.constBegin(); it != res.constEnd(); ++it) {
@@ -1240,6 +1257,14 @@ ConsoleBatch::pageResult(int idx, PageId const& page_id) const
             // A null chroma means that the page had too few mid-tone pixels for a measurement.
             res["chroma"] = chroma >= 0.0 ? QJsonValue(qRound(chroma * 10.0) / 10.0) : QJsonValue();
         }
+        if (params.outputRotation() != 0) {
+            res["output_rotation"] = params.outputRotation();
+        }
+        std::map<PageId, imageproc::OrientationResult>::const_iterator const it(
+            m_outputRotationResults.find(page_id));
+        if (it != m_outputRotationResults.end()) {
+            addDetectionResult(res, "output_rotation_detected", it->second);
+        }
     }
     return res;
 }
@@ -1375,6 +1400,36 @@ ConsoleBatch::setupAutoOrientation(std::set<PageId> const& pages)
             settings->applyRotation(ids[i], rotationFromDegrees(result.angle()));
         }
     }
+}
+
+// Returns true when the page needs another output rotation, and the settings then already have the new value.
+bool
+ConsoleBatch::detectOutputRotation(PageId const& page_id, imageproc::OrientationResult& result)
+{
+    using imageproc::OrientationDetector;
+    using imageproc::OrientationResult;
+
+    output::Settings* const settings = m_ptrStages->outputFilter()->getSettings();
+    QImage const out_image(ImageLoader::load(m_outFileNameGen.filePathFor(page_id), 0));
+    result = out_image.isNull()
+             ? OrientationResult(0, 0.0, false, QStringLiteral("no output file"))
+             : OrientationDetector::detect(out_image);
+    if (!result.isDecided()) {
+        return false;
+    }
+
+    // The file on disk already has its old rotation, so the detected angle adds to it.
+    std::unique_ptr<output::OutputParams> const stored(settings->getOutputParams(page_id));
+    int const current = settings->getParams(page_id).outputRotation();
+    int const file_rotation = stored ? stored->outputImageParams().outputRotation() : current;
+    int const target = (file_rotation + result.angle()) % 360;
+    // The report gives the rotation that the page needs, because a value relative to the file would mislead the user.
+    result = OrientationResult(target, result.confidence(), true, result.reason());
+    if (target == current) {
+        return false;
+    }
+    settings->setOutputRotation(page_id, target);
+    return true;
 }
 
 void
@@ -1632,7 +1687,8 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
         if (cli.hasDepthPerception()) {
             params.setDepthPerception(cli.getDepthPerception());
         }
-        if (cli.hasOutputRotation()) {
+        // With auto, the page keeps its rotation until the detector sees the finished output page.
+        if (cli.hasOutputRotation() && !cli.isOutputRotationAuto()) {
             params.setOutputRotation(cli.getOutputRotation());
         }
 

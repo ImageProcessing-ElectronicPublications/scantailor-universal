@@ -493,6 +493,10 @@ public:
     {
         return m_outputRotation;
     }
+    bool isOutputRotationAuto() const
+    {
+        return m_outputRotationAuto;
+    }
     float getMatchLayoutTolerance() const
     {
         return m_matchLayoutTolerance;
@@ -596,6 +600,7 @@ private:
     output::DewarpingMode m_dewarpingMode;
     bool m_deskewPictures = false;
     int m_outputRotation = 0;
+    bool m_outputRotationAuto = false;
     output::DespeckleLevel m_despeckleLevel;
     output::DepthPerception m_depthPerception;
     float m_matchLayoutTolerance;

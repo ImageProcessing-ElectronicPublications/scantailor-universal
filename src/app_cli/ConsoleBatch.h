@@ -99,6 +99,7 @@ private:
     std::set<PageId> m_filterPages;
     std::set<ImageId> m_filterImages;
     std::map<ImageId, imageproc::OrientationResult> m_orientationResults;
+    std::map<PageId, imageproc::OrientationResult> m_outputRotationResults;
 
     void parsePageFilter(QString const& value, bool split_in_run);
     std::set<PageId> selectedPages(PageSequence const& pages) const;
@@ -106,6 +107,7 @@ private:
     void setupFilter(int idx, std::set<PageId> allPages);
     void setupFixOrientation(std::set<PageId> allPages);
     void setupAutoOrientation(std::set<PageId> const& pages);
+    bool detectOutputRotation(PageId const& page_id, imageproc::OrientationResult& result);
     void setupPageSplit(std::set<PageId> allPages);
     void setupDeskew(std::set<PageId> allPages);
     void setupSelectContent(std::set<PageId> allPages);

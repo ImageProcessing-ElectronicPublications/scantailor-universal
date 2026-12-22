@@ -1140,6 +1140,19 @@ modeToString(AutoManualMode mode)
     return mode == MODE_MANUAL ? QStringLiteral("manual") : QStringLiteral("auto");
 }
 
+// A page without a decision gets null, so that a script can tell it from a decision for 0 degrees.
+static void
+addDetectionResult(QJsonObject& res, char const* key, imageproc::OrientationResult const& result)
+{
+    res[QLatin1String(key)] = result.isDecided() ? QJsonValue(result.angle()) : QJsonValue();
+    res["confidence"] = std::round(result.confidence() * 1000.0) / 1000.0;
+    res["reason"] = result.reason();
+    // The shape of a scan without text shows why the book rotation was used or not.
+    if (result.shapeAxis() >= 0) {
+        res["shape_axis"] = result.shapeAxis();
+    }
+}
+
 QJsonObject
 ConsoleBatch::pageResult(int idx, PageId const& page_id) const
 {
@@ -1147,6 +1160,11 @@ ConsoleBatch::pageResult(int idx, PageId const& page_id) const
     if (idx == m_ptrStages->fixOrientationFilterIdx()) {
         res["rotation"] = m_ptrStages->fixOrientationFilter()->getSettings()
                           ->getRotationFor(page_id.imageId()).toDegrees();
+        std::map<ImageId, imageproc::OrientationResult>::const_iterator const it(
+            m_orientationResults.find(page_id.imageId()));
+        if (it != m_orientationResults.end()) {
+            addDetectionResult(res, "orientation_detected", it->second);
+        }
     } else if (idx == m_ptrStages->pageSplitFilterIdx()) {
         page_split::Settings::Record const record(
             m_ptrStages->pageSplitFilter()->getSettings()->getPageRecord(page_id.imageId()));
@@ -1340,6 +1358,7 @@ ConsoleBatch::setupAutoOrientation(std::set<PageId> const& pages)
             continue;
         }
         OrientationResult const& result = results[i];
+        m_orientationResults[ids[i]] = result;
         if (cli.isVerbose()) {
             std::cout << "Orientation: " << ids[i].filePath().toLocal8Bit().constData() << " ";
             if (result.isDecided()) {

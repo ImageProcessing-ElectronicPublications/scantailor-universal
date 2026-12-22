@@ -23,6 +23,7 @@
 
 #include <QString>
 #include <QJsonObject>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <vector>
@@ -42,6 +43,7 @@
 #include "StageSequence.h"
 #include "PageSelectionAccessor.h"
 #include "ProjectReader.h"
+#include "imageproc/OrientationDetector.h"
 
 class LoadFileTask;
 
@@ -96,6 +98,7 @@ private:
     bool m_runEndsBeforeSelectContent;
     std::set<PageId> m_filterPages;
     std::set<ImageId> m_filterImages;
+    std::map<ImageId, imageproc::OrientationResult> m_orientationResults;
 
     void parsePageFilter(QString const& value, bool split_in_run);
     std::set<PageId> selectedPages(PageSequence const& pages) const;

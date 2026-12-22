@@ -22,7 +22,9 @@
 #include <set>
 #include <string>
 #include <stdexcept>
+#include <system_error>
 #include <iostream>
+#include <cstdint>
 #include <cmath>
 #include <assert.h>
 #include <algorithm>
@@ -36,6 +38,7 @@
 #endif
 
 #include "Utils.h"
+#include "FreeMemory.h"
 #include "WorkerThreadPool.h"
 #include "ProjectPages.h"
 #include "PageSelectionAccessor.h"
@@ -456,6 +459,14 @@ runPages(int const count, int const threads, std::function<void(int)> const& pro
                 }
             });
         }
+    } catch (std::system_error const&) {
+        // If the system refuses more threads, the workers that started do all the pages, or this thread does them.
+        if (workers.empty()) {
+            for (int i = 0; i < count; ++i) {
+                process_page(i);
+            }
+            return;
+        }
     } catch (...) {
         // Without the join, the destructor of a running std::thread stops the program.
         stop = true;
@@ -468,24 +479,80 @@ runPages(int const count, int const threads, std::function<void(int)> const& pro
     }
 }
 
-static int
-threadCount(CommandLine const& cli)
+// The measured peak is about 20 bytes for each pixel of the output, or of the scan if the scan has more pixels.
+static uint64_t const MEMORY_PER_PIXEL = 24;
+static uint64_t const MIN_MEMORY_PER_PAGE = uint64_t(1) << 30;
+
+static uint64_t
+largestPixelCount(CommandLine const& cli, PageInfo const& page, output::Settings& output_settings)
 {
-    if (!cli.hasThreads()) {
+    double const default_output_dpi = 600.0;
+    Dpi const scan_dpi(page.metadata().dpi());
+    Dpi output_dpi(cli.hasOutputDpi() ? cli.getOutputDpi() : output_settings.getParams(page.id()).outputDpi());
+    double width = page.metadata().size().width();
+    double height = page.metadata().size().height();
+    // PdfReader renders each side of a page to at least this number of pixels, so a smaller size is still in points.
+    double const min_rendered_side = 4000.0;
+    bool const is_pdf = page.imageId().filePath().endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive);
+    if (is_pdf && std::min(width, height) < min_rendered_side) {
+        width *= scan_dpi.horizontal() / 72.0;
+        height *= scan_dpi.vertical() / 72.0;
+    }
+    double const scan_pixels = width * height;
+    if (scan_dpi.isNull()) {
+        return static_cast<uint64_t>(scan_pixels);
+    }
+    double const x_scale = (output_dpi.isNull() ? default_output_dpi : output_dpi.horizontal()) / scan_dpi.horizontal();
+    double const y_scale = (output_dpi.isNull() ? default_output_dpi : output_dpi.vertical()) / scan_dpi.vertical();
+    return static_cast<uint64_t>(scan_pixels * std::max(1.0, x_scale * y_scale));
+}
+
+static int
+autoThreadCount(CommandLine const& cli, ProjectPages const& pages, output::Settings& output_settings, int const max_threads)
+{
+    if (sizeof(void*) <= 4) {
+        // The address space of a 32-bit process is smaller than the free memory.
         return 1;
     }
+    uint64_t memory_per_page = MIN_MEMORY_PER_PAGE;
+    for (PageInfo const& page : pages.toPageSequence(PAGE_VIEW)) {
+        memory_per_page = std::max(memory_per_page, largestPixelCount(cli, page, output_settings) * MEMORY_PER_PIXEL);
+    }
+    uint64_t const pages_in_memory = freeMemoryBytes() / memory_per_page;
+    return static_cast<int>(std::max<uint64_t>(1, std::min<uint64_t>(pages_in_memory, max_threads)));
+}
+
+// Images with the same name in different folders share one output file, and two threads must not write it at the same time.
+static bool
+hasSharedOutputFiles(ProjectPages const& pages, OutputFileNameGenerator const& file_names)
+{
+    std::set<QString> names;
+    for (PageInfo const& page : pages.toPageSequence(PAGE_VIEW)) {
+        // Some file systems do not see a difference between upper and lower case.
+        if (!names.insert(file_names.fileNameFor(page.id()).toLower()).second) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int
+threadCount(
+    CommandLine const& cli, ProjectPages const& pages,
+    OutputFileNameGenerator const& file_names, output::Settings& output_settings)
+{
     // The GUI thread pool has the same limit, because each page needs much memory.
     int const max_threads = WorkerThreadPool::maxThreadCount();
     QString const value = cli.threads();
-    if (value == QLatin1String("auto")) {
-        return max_threads;
+    if (!cli.hasThreads() || value == QLatin1String("auto")) {
+        return hasSharedOutputFiles(pages, file_names) ? 1 : autoThreadCount(cli, pages, output_settings, max_threads);
     }
     bool ok = false;
     int const threads = value.toInt(&ok);
     if (!ok || threads < 1) {
         throw std::runtime_error("Error: --threads needs a number of 1 or more, or auto.");
     }
-    return std::min(threads, max_threads);
+    return hasSharedOutputFiles(pages, file_names) ? 1 : std::min(threads, max_threads);
 }
 
 // process the image vector **images** and save output to **output_dir**
@@ -536,7 +603,9 @@ ConsoleBatch::process()
     }
 
     bool const json = cli.isJsonProgress();
-    int const threads = threadCount(cli);
+    int const threads = threadCount(
+        cli, *m_ptrPages, m_outFileNameGen, *m_ptrStages->outputFilter()->getSettings()
+    );
     std::string load_error;
 
     // run filters

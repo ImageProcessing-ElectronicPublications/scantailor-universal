@@ -227,6 +227,13 @@ int main(int argc, char** argv)
         }
         return 1;
     }
+    if (cli.dumpMasksGiven() && (!cli.hasDumpMasks() || cli.getDumpMasksDirectory() == "true")) {
+        std::cerr << "Use --dump-masks=<directory>." << std::endl;
+        if (json) {
+            printRunError(QStringLiteral("invalid --dump-masks value"));
+        }
+        return 1;
+    }
     if (cli.hasRenderPreviewSize() && cli.getRenderPreviewSize() <= 0) {
         std::cerr << "Use --render-preview-size=<pixels> with a positive number." << std::endl;
         if (json) {
@@ -288,6 +295,22 @@ int main(int argc, char** argv)
         }
     }
 
+    // A page without masks is a warning, but a failure to write the files is an error.
+    int mask_failures = 0;
+    QString mask_error;
+    if (cli.hasDumpMasks()) {
+        try {
+            bool write_failed = false;
+            mask_failures = cbatch->dumpMasks(cli.getDumpMasksDirectory(), write_failed);
+            if (write_failed) {
+                mask_error = QStringLiteral("cannot write all masks");
+            }
+        } catch (std::exception const& e) {
+            std::cerr << e.what() << std::endl;
+            mask_error = QString::fromLocal8Bit(e.what());
+        }
+    }
+
     // After a load error, the later filters did not run, so the CLI keeps the input project as it was.
     bool const keep_input_project = !load_error.isEmpty() && cli.hasOutputProject() && !cli.projectFile().isEmpty()
                                     && comparableFilePath(cli.outputProjectFile()) == comparableFilePath(cli.projectFile());
@@ -305,6 +328,9 @@ int main(int argc, char** argv)
     if (run_error.isEmpty() && preview_failed) {
         run_error = QStringLiteral("cannot write all previews");
     }
+    if (run_error.isEmpty()) {
+        run_error = mask_error;
+    }
 
     if (json) {
         // The status is "error" only when the exit code is not zero, and a warning does not change the exit code.
@@ -320,6 +346,9 @@ int main(int argc, char** argv)
         }
         if (cli.hasRenderPreview()) {
             ev["preview_failures"] = preview_failures;
+        }
+        if (cli.hasDumpMasks()) {
+            ev["mask_failures"] = mask_failures;
         }
         if (!run_error.isEmpty()) {
             ev["error"] = run_error;

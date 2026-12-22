@@ -134,6 +134,7 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "output-project";
     opts << "render-preview";
     opts << "render-preview-size";
+    opts << "dump-masks";
     opts << "save-project";
     opts << "output-dir";
     opts << "tiff-compression";
@@ -555,6 +556,9 @@ CommandLine::printHelp()
     std::cout << "\t--render-preview=<directory>\t\t-- after the last filter, write a PNG for each page of the run to the directory:" << std::endl;
     std::cout << "\t\t\t\t\t\t   the image after filters 1-3 with the page box and the content box of filter 4" << std::endl;
     std::cout << "\t\t--render-preview-size=<pixels>\t-- maximum length of the long side of a preview; default: 1200" << std::endl;
+    std::cout << "\t--dump-masks=<directory>\t\t-- after the last filter, write the 150 DPI analysis masks of filter 4 for each page of the run:" << std::endl;
+    std::cout << "\t\t\t\t\t\t   <page>_content.png (the ink), <page>_text.png and <page>_garbage.png (white = set)," << std::endl;
+    std::cout << "\t\t\t\t\t\t   and <page>.json with the transforms between the scan, the page and the masks" << std::endl;
     std::cout << "\t--output-dir=<dir>\t\t\t-- the same as the output_directory argument; made if missing" << std::endl;
     std::cout << "\t--save-project[=<project_name>]\t\t-- without a name: write back to the input project" << std::endl;
     std::cout << "\t--tiff-compression=<lzw|deflate|packbits|jpeg|none|default>" << std::endl;

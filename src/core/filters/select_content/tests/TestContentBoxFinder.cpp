@@ -16,6 +16,7 @@
 */
 
 #include "ContentBoxFinder.h"
+#include "imageproc/BinaryImage.h"
 #include "Dpi.h"
 #include "FilterData.h"
 #include "ImageTransformation.h"
@@ -169,6 +170,41 @@ BOOST_AUTO_TEST_CASE(content_at_page_box_edge_is_kept)
     checkContentBox(
         ContentBoxFinder::findContentBox(NoCancelStatus(), data, QRectF(page_rect)), text
     );
+}
+
+BOOST_AUTO_TEST_CASE(masks_separate_text_from_shadow)
+{
+    QImage image(makeImage(QSize(2400, 2400), 300, 300));
+    QRect const text(700, 600, 800, 900);
+    // A dark strip along the left edge of the scan, as the shadow of a book makes it.
+    QRect const shadow(0, 0, 80, 2400);
+    {
+        QPainter painter(&image);
+        // Lines of narrow strokes look like letters, and solid blocks do not.
+        for (int y = text.top(); y < text.bottom(); y += 60) {
+            for (int x = text.left(); x < text.right(); x += 16) {
+                painter.fillRect(x, y, 6, 30, Qt::black);
+            }
+        }
+        painter.fillRect(shadow, Qt::black);
+    }
+
+    FilterData const data(QString(), image);
+    QRectF const page_rect(image.rect());
+    ContentBoxFinder::Masks masks;
+    QRectF const box(ContentBoxFinder::findContentBox(NoCancelStatus(), data, page_rect, 0, &masks));
+
+    // The masks must not change the result.
+    BOOST_CHECK(box == ContentBoxFinder::findContentBox(NoCancelStatus(), data, page_rect));
+    BOOST_REQUIRE(masks.text.size() == QSize(1200, 1200));
+    BOOST_REQUIRE(masks.garbage.size() == QSize(1200, 1200));
+    // The masks have half of the scan resolution.
+    QRect const text150(350, 300, 400, 450);
+    QRect const shadow150(0, 0, 40, 1200);
+    BOOST_CHECK_GT(masks.text.countBlackPixels(text150), 0);
+    BOOST_CHECK_EQUAL(masks.text.countBlackPixels(shadow150), 0);
+    BOOST_CHECK_GT(masks.garbage.countBlackPixels(shadow150), shadow150.width() * shadow150.height() / 2);
+    BOOST_CHECK_EQUAL(masks.garbage.countBlackPixels(text150), 0);
 }
 
 BOOST_AUTO_TEST_SUITE_END();

@@ -83,6 +83,7 @@ public:
 
     static void printJsonLine(QJsonObject const& obj);
     int renderPreviews(QString const& directory, int max_size);
+    int dumpMasks(QString const& directory, bool& write_failed);
 private:
     bool batch;
     bool debug;

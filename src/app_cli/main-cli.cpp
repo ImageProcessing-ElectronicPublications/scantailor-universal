@@ -27,7 +27,6 @@
 #include <cmath>
 #include <QFile>
 #include <QImage>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
 #ifdef __GLIBC__
@@ -98,7 +97,7 @@ detectOrientation(QString const& list_file)
         if (result.shapeAxis() >= 0) {
             ev["shape_axis"] = result.shapeAxis();
         }
-        std::cout << QJsonDocument(ev).toJson(QJsonDocument::Compact).constData() << std::endl;
+        ConsoleBatch::printJsonLine(ev);
     }
     return 0;
 }

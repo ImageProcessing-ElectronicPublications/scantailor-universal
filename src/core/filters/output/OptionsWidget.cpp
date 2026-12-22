@@ -311,9 +311,18 @@ OptionsWidget::changeColorMode(ColorParams::ColorMode const mode)
 void
 OptionsWidget::thresholdMethodChanged(int idx)
 {
+    if (m_ignoreThresholdChanges) {
+        return;
+    }
+
     ThresholdFilter const method = (ThresholdFilter) thresholdMethodSelector->itemData(idx).toInt();
     BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
     blackWhiteOptions.setThresholdMethod(method);
+    if (!blackWhiteOptions.getThresholdManual()) {
+        // The output stage reads the stored values, and each method has its own defaults.
+        blackWhiteOptions.setThresholdRadius(blackWhiteOptions.getThresholdDefaultRadius());
+        blackWhiteOptions.setThresholdCoef(blackWhiteOptions.getThresholdDefaultCoef());
+    }
     m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
     m_ptrSettings->setColorParams(m_pageId, m_colorParams);
     emit reloadRequested();
@@ -329,26 +338,25 @@ OptionsWidget::thresholdManualToggled(bool const checked)
         return;
     }
     blackWhiteOptions.setThresholdManual(checked);
-    thresholdRadius->setEnabled( false );
-    thresholdCoef->setEnabled( false );
     if (!checked)
     {
-        int const defRadius = blackWhiteOptions.getThresholdDefaultRadius();
-        double const defCoef = blackWhiteOptions.getThresholdDefaultCoef();
-        thresholdRadiusChanged(defRadius);
-        thresholdCoefChanged(defCoef);
-    }
-    else
-    {
-        thresholdRadius->setEnabled( true );
-        thresholdCoef->setEnabled( true );
+        blackWhiteOptions.setThresholdRadius(blackWhiteOptions.getThresholdDefaultRadius());
+        blackWhiteOptions.setThresholdCoef(blackWhiteOptions.getThresholdDefaultCoef());
     }
     m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
     m_ptrSettings->setColorParams(m_pageId, m_colorParams);
+    if (!checked)
+    {
+        emit reloadRequested();
+    }
 }
 
 void
 OptionsWidget::thresholdRadiusChanged(int value) {
+    if (m_ignoreThresholdChanges) {
+        return;
+    }
+
     BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
     blackWhiteOptions.setThresholdRadius(value);
     m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
@@ -359,6 +367,10 @@ OptionsWidget::thresholdRadiusChanged(int value) {
 
 void
 OptionsWidget::thresholdCoefChanged(double value) {
+    if (m_ignoreThresholdChanges) {
+        return;
+    }
+
     BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
     blackWhiteOptions.setThresholdCoef(value);
     m_colorParams.setBlackWhiteOptions(blackWhiteOptions);

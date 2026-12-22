@@ -87,6 +87,7 @@ private slots:
     void showDeskewDialog();
     void appliedTo(std::set<PageId> const& pages);
     void appliedToAllPages(std::set<PageId> const& pages);
+    void pictureEdgesToggled(bool checked);
 private:
     void updateModeIndication(AutoManualMode mode);
 
@@ -109,6 +110,7 @@ private:
     UiData m_uiData;
     int m_ignoreAutoManualToggle;
     int m_ignoreSpinBoxChanges;
+    int m_ignorePictureEdgesToggle;
 
     PageSelectionAccessor m_pageSelectionAccessor;
 };

@@ -251,10 +251,7 @@ Task::process(TaskStatus const& status, FilterData const& data)
             ui_data.setMode(MODE_AUTO);
             ui_data.setEstimator(text_found ? QStringLiteral("text") : QStringLiteral("none"));
 
-            // The CLI does not read the GUI settings file, so only its option or the default applies there.
-            bool const use_picture_edges = cli.hasDeskewPictures()
-                                           ? cli.isDeskewPictures() : GlobalStaticSettings::m_deskewPictureEdges;
-            if (use_picture_edges) {
+            if (m_ptrSettings->usePictureEdges(m_pageId)) {
                 PictureSkew const picture(
                     findPictureSkew(next_data.grayImageBlackOnWhite(), data.xform(),
                                     bounded_image_area, Dpi(Dpm(data.origImage())))

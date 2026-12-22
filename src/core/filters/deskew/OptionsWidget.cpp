@@ -35,6 +35,7 @@ OptionsWidget::OptionsWidget(IntrusivePtr<Settings> const& settings,
     :   m_ptrSettings(settings),
         m_ignoreAutoManualToggle(0),
         m_ignoreSpinBoxChanges(0),
+        m_ignorePictureEdgesToggle(0),
         m_pageSelectionAccessor(page_selection_accessor)
 {
     setupUi(this);
@@ -52,6 +53,7 @@ OptionsWidget::OptionsWidget(IntrusivePtr<Settings> const& settings,
         applyDeskewBtn, SIGNAL(clicked()),
         this, SLOT(showDeskewDialog())
     );
+    connect(pictureEdgesCB, SIGNAL(toggled(bool)), this, SLOT(pictureEdgesToggled(bool)));
     estimatorLabel->hide();
 }
 
@@ -135,6 +137,7 @@ OptionsWidget::preUpdateUI(PageId const& page_id)
     setSpinBoxUnknownState();
     autoBtn->setEnabled(false);
     manualBtn->setEnabled(false);
+    pictureEdgesCB->setEnabled(false);
     estimatorLabel->hide();
 }
 
@@ -147,6 +150,10 @@ OptionsWidget::postUpdateUI(UiData const& ui_data)
     updateModeIndication(ui_data.mode());
     updateEstimatorIndication();
     setSpinBoxKnownState(degreesToSpinBox(ui_data.effectiveDeskewAngle()));
+
+    ScopedIncDec<int> guard(m_ignorePictureEdgesToggle);
+    pictureEdgesCB->setChecked(m_ptrSettings->usePictureEdges(m_pageId));
+    pictureEdgesCB->setEnabled(true);
 }
 
 void
@@ -182,6 +189,21 @@ OptionsWidget::modeChanged(bool const auto_mode)
         m_uiData.setMode(MODE_MANUAL);
         updateEstimatorIndication();
         commitCurrentParams();
+    }
+}
+
+void
+OptionsWidget::pictureEdgesToggled(bool const checked)
+{
+    if (m_ignorePictureEdgesToggle) {
+        return;
+    }
+
+    m_ptrSettings->setPictureEdges(m_pageId, checked);
+    // A manual angle stays, and the choice applies at the next automatic detection.
+    if (m_uiData.mode() == MODE_AUTO) {
+        m_ptrSettings->clearPageParams(m_pageId);
+        emit reloadRequested();
     }
 }
 

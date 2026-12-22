@@ -22,6 +22,7 @@
 #include <QString>
 
 #include "CommandLine.h"
+#include "../../Utils.h"
 
 namespace page_layout
 {
@@ -63,7 +64,7 @@ Alignment::toXml(QDomDocument& doc, QString const& name) const
     el.setAttribute("vert", verticalToStr(vertical()));
     el.setAttribute("hor", horizontalToStr(horizontal()));
     el.setAttribute("null", m_isNull ? 1 : 0);
-    el.setAttribute("tolerance", QString::number(m_tolerance));
+    el.setAttribute("tolerance", ::Utils::doubleToString(m_tolerance));
     return el;
 }
 

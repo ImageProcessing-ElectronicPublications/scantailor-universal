@@ -31,13 +31,15 @@ OutputParams::OutputParams(
     OutputFileParams const& automask_file_params,
     OutputFileParams const& speckles_file_params,
     ZoneSet const& picture_zones,
-    ZoneSet const& fill_zones)
+    ZoneSet const& fill_zones,
+    QString const& forced_tiff_format)
     :   m_outputImageParams(output_image_params),
         m_outputFileParams(output_file_params),
         m_automaskFileParams(automask_file_params),
         m_specklesFileParams(speckles_file_params),
         m_pictureZones(picture_zones),
-        m_fillZones(fill_zones)
+        m_fillZones(fill_zones),
+        m_forcedTiffFormat(forced_tiff_format)
 {
 }
 
@@ -47,7 +49,8 @@ OutputParams::OutputParams(QDomElement const& el)
         m_automaskFileParams(el.namedItem("automask").toElement()),
         m_specklesFileParams(el.namedItem("speckles").toElement()),
         m_pictureZones(el.namedItem("zones").toElement(), PictureZonePropFactory()),
-        m_fillZones(el.namedItem("fill-zones").toElement(), FillZonePropFactory())
+        m_fillZones(el.namedItem("fill-zones").toElement(), FillZonePropFactory()),
+        m_forcedTiffFormat(el.attribute("forced-tiff-format"))
 {
 }
 
@@ -55,6 +58,9 @@ QDomElement
 OutputParams::toXml(QDomDocument& doc, QString const& name) const
 {
     QDomElement el(doc.createElement(name));
+    if (!m_forcedTiffFormat.isEmpty()) {
+        el.setAttribute("forced-tiff-format", m_forcedTiffFormat);
+    }
     el.appendChild(m_outputImageParams.toXml(doc, "image"));
     el.appendChild(m_outputFileParams.toXml(doc, "file"));
     el.appendChild(m_automaskFileParams.toXml(doc, "automask"));

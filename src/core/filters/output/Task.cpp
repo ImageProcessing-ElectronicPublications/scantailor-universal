@@ -58,6 +58,8 @@
 #include "GrayscaleDetector.h"
 #include "TiffWriter.h"
 #include "ImageLoader.h"
+#include "ImageMetadata.h"
+#include "ImageMetadataLoader.h"
 #include "ErrorWidget.h"
 #include "imageproc/BinaryImage.h"
 #include "imageproc/PolygonUtils.h"
@@ -462,7 +464,10 @@ Task::process(
     BinaryImage automask_img;
     BinaryImage speckles_img;
 
-    if (!need_reprocess) {
+    if (!need_reprocess && m_batchProcessing && !cli.isGui()) {
+        // The CLI does not show the output, so it reads only the header of the file.
+        need_reprocess = ImageMetadataLoader::load(out_file_path, [](ImageMetadata const&) {}) != ImageMetadataLoader::LOADED;
+    } else if (!need_reprocess) {
         QFile out_file(out_file_path);
         if (out_file.open(QIODevice::ReadOnly)) {
             out_img = ImageLoader::load(out_file, 0);

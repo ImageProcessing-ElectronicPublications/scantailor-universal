@@ -20,27 +20,115 @@
 #include "Dpm.h"
 #include "Dpi.h"
 #include "imageproc/Grayscale.h"
+#include <mutex>
 
 using namespace imageproc;
 
+// The lock is recursive, because the threshold needs the gray image, and the gray image needs the original image.
+class FilterData::Images
+{
+public:
+    explicit Images(std::function<QImage()> const& load_image)
+        :   m_loadImage(load_image),
+            m_haveThreshold(false),
+            m_bwThreshold(0)
+    {
+    }
+
+    explicit Images(QImage const& orig_image, GrayImage const& gray_image = GrayImage())
+        :   m_origImage(orig_image),
+            m_grayImage(gray_image),
+            m_haveThreshold(false),
+            m_bwThreshold(0)
+    {
+    }
+
+    QImage const& origImage()
+    {
+        std::lock_guard<std::recursive_mutex> const lock(m_mutex);
+        if (m_loadImage) {
+            m_origImage = m_loadImage();
+            m_loadImage = nullptr;
+        }
+        return m_origImage;
+    }
+
+    GrayImage const& grayImage()
+    {
+        std::lock_guard<std::recursive_mutex> const lock(m_mutex);
+        if (m_grayImage.isNull()) {
+            m_grayImage = GrayImage(toGrayscale(origImage()));
+        }
+        return m_grayImage;
+    }
+
+    BinaryThreshold bwThreshold()
+    {
+        std::lock_guard<std::recursive_mutex> const lock(m_mutex);
+        if (!m_haveThreshold) {
+            setBwThreshold(BinaryThreshold::otsuThreshold(grayImage()));
+        }
+        return m_bwThreshold;
+    }
+
+    void setBwThreshold(BinaryThreshold const threshold)
+    {
+        m_bwThreshold = threshold;
+        m_haveThreshold = true;
+    }
+private:
+    std::recursive_mutex m_mutex;
+    std::function<QImage()> m_loadImage;
+    QImage m_origImage;
+    GrayImage m_grayImage;
+    bool m_haveThreshold;
+    BinaryThreshold m_bwThreshold;
+};
+
 FilterData::FilterData(QString const& filename, QImage const& image)
     :   m_origImageFilename(filename),
-        m_origImage(image),
-        m_grayImage(toGrayscale(m_origImage)),
+        m_origImageSize(image.size()),
+        m_ptrImages(std::make_shared<Images>(image)),
         m_xform(image.rect(), Dpm(image)),
-        m_bwThreshold(BinaryThreshold::otsuThreshold(m_grayImage)),
+        m_blackOnWhite(true)
+{
+}
+
+FilterData::FilterData(
+    QString const& filename, QSize const& size, Dpm const& dpm, std::function<QImage()> const& load_image)
+    :   m_origImageFilename(filename),
+        m_origImageSize(size),
+        m_ptrImages(std::make_shared<Images>(load_image)),
+        m_xform(QRect(QPoint(0, 0), size), dpm),
         m_blackOnWhite(true)
 {
 }
 
 FilterData::FilterData(FilterData const& other, ImageTransformation const& xform)
     :   m_origImageFilename(other.m_origImageFilename),
-        m_origImage(other.m_origImage),
-        m_grayImage(other.m_grayImage),
+        m_origImageSize(other.m_origImageSize),
+        m_ptrImages(other.m_ptrImages),
         m_xform(xform),
-        m_bwThreshold(other.m_bwThreshold),
         m_blackOnWhite(other.m_blackOnWhite)
 {
+}
+
+QImage const&
+FilterData::origImage() const
+{
+    return m_ptrImages->origImage();
+}
+
+GrayImage const&
+FilterData::grayImage() const
+{
+    return m_ptrImages->grayImage();
+}
+
+BinaryThreshold
+FilterData::bwThreshold() const
+{
+    return m_ptrImages->bwThreshold();
 }
 
 static GrayImage invertGray(GrayImage const& src)
@@ -72,22 +160,21 @@ static QImage invertImage(QImage const& src)
 BinaryThreshold
 FilterData::bwThresholdBlackOnWhite() const
 {
-    return m_blackOnWhite ? m_bwThreshold : BinaryThreshold(256 - int(m_bwThreshold));
+    return m_blackOnWhite ? bwThreshold() : BinaryThreshold(256 - int(bwThreshold()));
 }
 
 GrayImage
 FilterData::grayImageBlackOnWhite() const
 {
-    return m_blackOnWhite ? m_grayImage : invertGray(m_grayImage);
+    return m_blackOnWhite ? grayImage() : invertGray(grayImage());
 }
 
 FilterData
 FilterData::inverted() const
 {
     FilterData data(*this);
-    data.m_origImage = invertImage(m_origImage);
-    data.m_grayImage = invertGray(m_grayImage);
-    data.m_bwThreshold = BinaryThreshold(256 - int(m_bwThreshold));
+    data.m_ptrImages = std::make_shared<Images>(invertImage(origImage()), invertGray(grayImage()));
+    data.m_ptrImages->setBwThreshold(BinaryThreshold(256 - int(bwThreshold())));
     data.m_blackOnWhite = !m_blackOnWhite;
     return data;
 }
@@ -96,6 +183,7 @@ FilterData
 FilterData::grayscaled() const
 {
     FilterData data(*this);
-    data.m_origImage = m_grayImage.toQImage();
+    data.m_ptrImages = std::make_shared<Images>(grayImage().toQImage(), grayImage());
+    data.m_ptrImages->setBwThreshold(bwThreshold());
     return data;
 }

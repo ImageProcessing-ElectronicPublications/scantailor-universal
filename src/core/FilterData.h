@@ -23,6 +23,10 @@
 #include "imageproc/GrayImage.h"
 #include "ImageTransformation.h"
 #include <QImage>
+#include <functional>
+#include <memory>
+
+class Dpm;
 
 class FilterData
 {
@@ -30,12 +34,12 @@ class FilterData
 public:
     FilterData(QString const & filename, QImage const& image);
 
+    // The function loads the image at the first use, because a page that is already done does not need its pixels.
+    FilterData(QString const& filename, QSize const& size, Dpm const& dpm, std::function<QImage()> const& load_image);
+
     FilterData(FilterData const& other, ImageTransformation const& xform);
 
-    imageproc::BinaryThreshold bwThreshold() const
-    {
-        return m_bwThreshold;
-    }
+    imageproc::BinaryThreshold bwThreshold() const;
 
     ImageTransformation const& xform() const
     {
@@ -47,15 +51,15 @@ public:
         return m_origImageFilename;
     }
 
-    QImage const& origImage() const
+    QImage const& origImage() const;
+
+    // This does not load the image.
+    QSize origImageSize() const
     {
-        return m_origImage;
+        return m_origImageSize;
     }
 
-    imageproc::GrayImage const& grayImage() const
-    {
-        return m_grayImage;
-    }
+    imageproc::GrayImage const& grayImage() const;
 
     bool isBlackOnWhite() const
     {
@@ -77,11 +81,13 @@ public:
     // Returns a copy where the original image is the grayscale image, so that a color tint does not reach the output.
     FilterData grayscaled() const;
 private:
+    class Images;
+
     QString m_origImageFilename;
-    QImage m_origImage;
-    imageproc::GrayImage m_grayImage;
+    QSize m_origImageSize;
+    // The copies of this object for the different stages share the images.
+    std::shared_ptr<Images> m_ptrImages;
     ImageTransformation m_xform;
-    imageproc::BinaryThreshold m_bwThreshold;
     bool m_blackOnWhite;
 };
 

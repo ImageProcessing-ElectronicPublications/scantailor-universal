@@ -49,6 +49,12 @@ public:
 
     virtual FilterResultPtr operator()();
 
+    // The console batch calls this for a scan that an earlier run loaded, and the GUI always needs the image.
+    void allowLoadLater()
+    {
+        m_loadLaterAllowed = true;
+    }
+
     // The console batch reads this flag, because it does not show the error result.
     bool loadFailed() const
     {
@@ -56,6 +62,12 @@ public:
     }
 private:
     class ErrorResult;
+
+    class LoadError {};
+
+    QImage loadImage();
+
+    bool canLoadLater() const;
 
     void updateImageSizeIfChanged(QImage const& image);
 
@@ -67,6 +79,7 @@ private:
     IntrusivePtr<ProjectPages> const m_ptrPages;
     IntrusivePtr<fix_orientation::Task> const m_ptrNextTask;
     bool m_loadFailed;
+    bool m_loadLaterAllowed;
 };
 
 #endif

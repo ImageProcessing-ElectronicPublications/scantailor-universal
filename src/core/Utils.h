@@ -59,7 +59,14 @@ public:
      */
     static QString doubleToString(double val)
     {
-        return QString::number(val, 'g', 16);
+        // A project must give back the same number, and some numbers need 17 digits for that.
+        for (int precision = 15; precision < 17; ++precision) {
+            QString const str(QString::number(val, 'g', precision));
+            if (str.toDouble() == val) {
+                return str;
+            }
+        }
+        return QString::number(val, 'g', 17);
     }
 
     /**

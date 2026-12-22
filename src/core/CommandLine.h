@@ -204,6 +204,10 @@ public:
     {
         return m_options.value("dump-masks");
     }
+    bool hasDumpContentMaskOnly() const
+    {
+        return contains("dump-content-mask-only");
+    }
     bool hasRenderPreviewSize() const
     {
         return contains("render-preview-size");

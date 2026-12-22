@@ -1106,7 +1106,10 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
                 throw std::runtime_error("the page area is empty");
             }
             select_content::ContentBoxFinder::Masks finder_masks;
-            select_content::ContentBoxFinder::findContentBox(status, data, params->pageRect(), 0, &finder_masks);
+            // The search for the content box takes most of the time, and only the text and garbage masks need it.
+            if (!cli.hasDumpContentMaskOnly()) {
+                select_content::ContentBoxFinder::findContentBox(status, data, params->pageRect(), 0, &finder_masks);
+            }
 
             ImageTransformation xform150(xform);
             xform150.preScaleToDpi(Dpi(150, 150));

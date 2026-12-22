@@ -33,6 +33,8 @@
 #include "config.h"
 #include "StatusBarProvider.h"
 #include "VirtualZoneProperty.h"
+#include "imageproc/OrientationDetector.h"
+#include <QApplication>
 #include <QtGlobal>
 #include <QVariant>
 #include <QColorDialog>
@@ -187,6 +189,8 @@ OptionsWidget::OptionsWidget(
     connect(outputRotateLeftBtn, SIGNAL(clicked()), this, SLOT(outputRotateLeft()));
     connect(outputRotateRightBtn, SIGNAL(clicked()), this, SLOT(outputRotateRight()));
     connect(outputRotationResetBtn, SIGNAL(clicked()), this, SLOT(outputRotationReset()));
+    connect(outputRotationAutoBtn, SIGNAL(clicked()), this, SLOT(outputRotationAuto()));
+    outputRotationAutoResult->hide();
     updateOutputRotationDisplay();
 
     addAction(actionactionDespeckleOff);
@@ -246,6 +250,11 @@ OptionsWidget::preUpdateUI(PageId const& page_id)
     blackOnWhiteCB->setChecked(params.isBlackOnWhite());
     m_outputRotation = params.outputRotation();
     updateOutputRotationDisplay();
+    // The page can have a new rotation or crop, so the old image must not give the Auto result.
+    m_autoRotationImage = QImage();
+    if (m_autoRotationPage != page_id) {
+        outputRotationAutoResult->hide();
+    }
     updateDpiDisplay();
     updateColorsDisplay();
     updateLayersDisplay();
@@ -1395,6 +1404,35 @@ void
 output::OptionsWidget::outputRotationReset()
 {
     setOutputRotation(0);
+}
+
+void
+output::OptionsWidget::setAutoRotationImage(PageId const& page_id, QImage const& image)
+{
+    m_autoRotationPage = page_id;
+    m_autoRotationImage = image;
+}
+
+void
+output::OptionsWidget::outputRotationAuto()
+{
+    QString text;
+    if (m_autoRotationImage.isNull() || m_autoRotationPage != m_pageId) {
+        text = tr("Auto: wait until the page is processed");
+    } else {
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        imageproc::OrientationResult const result(imageproc::OrientationDetector::detect(m_autoRotationImage));
+        QApplication::restoreOverrideCursor();
+        if (result.isDecided()) {
+            text = tr("Auto: %1%2 (%3, %4)").arg(result.angle()).arg(QChar(0x00B0))
+                   .arg(result.reason()).arg(result.confidence(), 0, 'f', 2);
+            setOutputRotation(result.angle());
+        } else {
+            text = tr("Auto: no decision (%1)").arg(result.reason());
+        }
+    }
+    outputRotationAutoResult->setText(text);
+    outputRotationAutoResult->show();
 }
 
 void

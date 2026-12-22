@@ -452,7 +452,8 @@ CommandLine::printHelp()
     std::cout << "\t\t\t\t\t\t   0-based position of the page in the project pages of that stage;" << std::endl;
     std::cout << "\t\t\t\t\t\t   \"warning\" lines tell about problems that do not stop the run; then the status in the" << std::endl;
     std::cout << "\t\t\t\t\t\t   \"run_end\" line is \"warning\" and the exit code stays 0; other values: ok, error;" << std::endl;
-    std::cout << "\t\t\t\t\t\t   when filter 2 splits an image in the run, the later stages count each half." << std::endl;
+    std::cout << "\t\t\t\t\t\t   when filter 2 splits an image in the run, the later stages count each half;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   \"skipped\":true in an output page_done line: the output file was current" << std::endl;
     std::cout << "\t--language=<cs|de|...>\t-- default: language in settings file or system language if it's missing" << std::endl;
     std::cout << "\t--layout=, -l=<0|1|1.5|2>\t\t-- default: 0" << std::endl;
     std::cout << "\t\t\t  0: auto detect" << std::endl;

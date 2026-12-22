@@ -312,7 +312,8 @@ ConsoleBatch::ConsoleBatch(QString const project_file)
 IntrusivePtr<LoadFileTask>
 ConsoleBatch::createCompositeTask(
     PageInfo const& page,
-    int const last_filter_idx)
+    int const last_filter_idx,
+    IntrusivePtr<output::Task>* output_task_out)
 {
     IntrusivePtr<fix_orientation::Task> fix_orientation_task;
     IntrusivePtr<page_split::Task> page_split_task;
@@ -330,6 +331,9 @@ ConsoleBatch::createCompositeTask(
                           page.id(), m_ptrThumbnailCache, m_outFileNameGen, batch, debug
                       );
         debug = false;
+    }
+    if (output_task_out) {
+        *output_task_out = output_task;
     }
     if (last_filter_idx >= m_ptrStages->pageLayoutFilterIdx()) {
         page_layout_task = m_ptrStages->pageLayoutFilter()->createTask(
@@ -688,12 +692,13 @@ ConsoleBatch::process()
             }
 
             IntrusivePtr<LoadFileTask> bgTask;
+            IntrusivePtr<output::Task> output_task;
             {
                 std::lock_guard<std::mutex> const lock(mutex);
                 if (cli.isVerbose()) {
                     std::cout << "\tProcessing: " << page.imageId().filePath().toLocal8Bit().constData() << "\n";
                 }
-                bgTask = createCompositeTask(page, j);
+                bgTask = createCompositeTask(page, j, &output_task);
             }
             FilterResultPtr result;
             try {
@@ -729,6 +734,10 @@ ConsoleBatch::process()
                 ev["error"] = QStringLiteral("cannot load the image");
             } else {
                 ev["event"] = QStringLiteral("page_done");
+                // The CLI has no image for an inserted empty page, so the output stage does not run for it.
+                if (output_task && !bgTask->loadFailed()) {
+                    ev["skipped"] = output_task->outputReused();
+                }
                 QJsonObject const res(pageResult(j, page.id()));
                 for (QJsonObject::const_iterator it = res.constBegin(); it != res.constEnd(); ++it) {
                     ev.insert(it.key(), it.value());

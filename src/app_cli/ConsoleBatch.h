@@ -45,6 +45,11 @@
 
 class LoadFileTask;
 
+namespace output
+{
+class Task;
+}
+
 // The good pages of a run with a bad image keep their results, so the caller still writes the previews and the project.
 class PageLoadError : public std::runtime_error
 {
@@ -111,7 +116,8 @@ private:
 
     IntrusivePtr<LoadFileTask> createCompositeTask(
         PageInfo const& page,
-        int const last_filter_idx
+        int const last_filter_idx,
+        IntrusivePtr<output::Task>* output_task_out = nullptr
     );
 };
 

@@ -4,6 +4,7 @@ INCLUDE_DIRECTORIES("${CMAKE_SOURCE_DIR}/src/core")
 SET(
         cli_only_sources
         ConsoleBatch.cpp ConsoleBatch.h
+        FreeMemory.cpp FreeMemory.h
         main-cli.cpp
 )
 

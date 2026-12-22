@@ -1205,6 +1205,10 @@ ConsoleBatch::setupFixOrientation(std::set<PageId> allPages)
         setupAutoOrientation(allPages);
         return;
     }
+    // The value "none" keeps the rotations of the project, as a run without the option does.
+    if (cli.getOrientation() == CommandLine::TOP) {
+        return;
+    }
 
     for (PageId const& page : allPages) {
 

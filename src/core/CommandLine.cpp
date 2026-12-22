@@ -863,6 +863,8 @@ CommandLine::fetchOrientation()
         orient = UPSIDEDOWN;
     } else if (cli_orient == "auto") {
         orient = AUTO_ORIENTATION;
+    } else if (cli_orient == "none") {
+        orient = TOP;
     } else {
         std::cout << "Wrong orientation " << m_options.value("orientation").toLocal8Bit().constData() << std::endl;
         exit(1);

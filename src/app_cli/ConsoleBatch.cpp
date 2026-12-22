@@ -681,6 +681,30 @@ threadCount(
     return hasSharedOutputFiles(pages, file_names) ? 1 : std::min(threads, max_threads);
 }
 
+// The pages of one image stay in one thread and share the QImage, so that they can use one loaded image.
+static void
+runPagesByImage(
+    ProjectPages const& project_pages, std::set<PageId> const& selection, int const threads,
+    std::function<void(PageInfo const&, QImage&)> const& process_page)
+{
+    std::vector<std::vector<PageInfo> > images;
+    for (PageInfo const& page : project_pages.toPageSequence(PAGE_VIEW)) {
+        if (selection.count(page.id()) == 0) {
+            continue;
+        }
+        if (images.empty() || !(images.back().front().imageId() == page.imageId())) {
+            images.emplace_back();
+        }
+        images.back().push_back(page);
+    }
+    runPages(static_cast<int>(images.size()), threads, [&](int const index) {
+        QImage image;
+        for (PageInfo const& page : images[index]) {
+            process_page(page, image);
+        }
+    });
+}
+
 // process the image vector **images** and save output to **output_dir**
 void
 ConsoleBatch::process()
@@ -930,15 +954,11 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
     );
 
     int failures = 0;
-    ImageId loaded_image_id;
-    QImage image;
-    PageSequence const pages = m_ptrPages->toPageSequence(PAGE_VIEW);
-    // The other pages did not change in this run, so their previews are not necessary.
-    std::set<PageId> const selection = selectedPages(pages);
-    for (PageInfo const& page : pages) {
-        if (selection.count(page.id()) == 0) {
-            continue;
-        }
+    int const threads = threadCount(cli, *m_ptrPages, m_outFileNameGen, *m_ptrStages->outputFilter()->getSettings());
+    std::mutex mutex;
+    auto const render_page = [&](PageInfo const& page, QImage& image) {
+        // The cache tasks, the file names and the messages use data that all pages share.
+        std::unique_lock<std::mutex> lock(mutex);
         QString const file_name(
             QFileInfo(m_outFileNameGen.fileNameFor(page.id())).completeBaseName() + ".png"
         );
@@ -954,7 +974,7 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
                           << ": filters 1-4 are not complete for this page." << std::endl;
                 ++failures;
             }
-            continue;
+            return;
         }
 
         QRectF page_rect;
@@ -964,27 +984,32 @@ ConsoleBatch::renderPreviews(QString const& directory, int const max_size)
         }
 
         // The two pages of a split image use the same image, thus load it one time only.
-        if (!(loaded_image_id == page.imageId())) {
+        lock.unlock();
+        if (image.isNull()) {
             image = ImageLoader::load(page.imageId());
-            loaded_image_id = page.imageId();
         }
         if (image.isNull()) {
+            lock.lock();
             std::cerr << "Unable to load " << page.imageId().filePath().toLocal8Bit().constData() << std::endl;
             ++failures;
-            continue;
+            return;
         }
 
         QImage const preview(
             renderPreview(image, collector.xform(), page_rect, collector.contentRect(), content_color, max_size)
         );
         QString const path(dir.filePath(file_name));
-        if (!preview.save(path, "PNG")) {
+        bool const saved = preview.save(path, "PNG");
+        lock.lock();
+        if (!saved) {
             std::cerr << "Unable to write " << path.toLocal8Bit().constData() << std::endl;
             ++failures;
         } else if (cli.isVerbose()) {
             std::cout << "Preview: " << path.toLocal8Bit().constData() << "\n";
         }
-    }
+    };
+    // The other pages did not change in this run, so their previews are not necessary.
+    runPagesByImage(*m_ptrPages, selectedPages(m_ptrPages->toPageSequence(PAGE_VIEW)), threads, render_page);
 
     return failures;
 }
@@ -1003,6 +1028,7 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
     NullTaskStatus const status;
 
     int failures = 0;
+    int const threads = threadCount(cli, *m_ptrPages, m_outFileNameGen, *m_ptrStages->outputFilter()->getSettings());
     std::mutex mutex;
     auto const dump_page = [&](PageInfo const& page, QImage& image) {
         QString stem;
@@ -1154,26 +1180,7 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
         }
     };
 
-    // The pages of one image stay in one thread, so that each image loads one time only.
-    std::vector<std::vector<PageInfo> > images;
-    PageSequence const pages(m_ptrPages->toPageSequence(PAGE_VIEW));
-    std::set<PageId> const selection = selectedPages(pages);
-    for (PageInfo const& page : pages) {
-        if (selection.count(page.id()) == 0) {
-            continue;
-        }
-        if (images.empty() || !(images.back().front().imageId() == page.imageId())) {
-            images.emplace_back();
-        }
-        images.back().push_back(page);
-    }
-    int const threads = threadCount(cli, *m_ptrPages, m_outFileNameGen, *m_ptrStages->outputFilter()->getSettings());
-    runPages(static_cast<int>(images.size()), threads, [&](int const index) {
-        QImage image;
-        for (PageInfo const& page : images[index]) {
-            dump_page(page, image);
-        }
-    });
+    runPagesByImage(*m_ptrPages, selectedPages(m_ptrPages->toPageSequence(PAGE_VIEW)), threads, dump_page);
 
     return failures;
 }
@@ -1624,20 +1631,22 @@ ConsoleBatch::setupAutoOrientation(std::set<PageId> const& pages)
 
     // The detector sees the whole scan before the split, so both pages of a spread get the same rotation.
     std::vector<ImageId> const ids(voters.begin(), voters.end());
-    std::vector<OrientationResult> results;
-    for (ImageId const& image_id : ids) {
+    std::vector<OrientationResult> results(ids.size());
+    int const threads = threadCount(cli, *m_ptrPages, m_outFileNameGen, *m_ptrStages->outputFilter()->getSettings());
+    runPages(static_cast<int>(ids.size()), threads, [&](int const index) {
+        ImageId const& image_id = ids[index];
         // One bad file must not stop the run, so it only gets no decision.
         try {
             QImage const image(ImageLoader::load(image_id));
             if (image.isNull()) {
-                results.push_back(OrientationResult(0, 0.0, false, QStringLiteral("cannot load the image")));
+                results[index] = OrientationResult(0, 0.0, false, QStringLiteral("cannot load the image"));
             } else {
-                results.push_back(OrientationDetector::detect(image, OrientationDetector::exifRotation(image_id.filePath())));
+                results[index] = OrientationDetector::detect(image, OrientationDetector::exifRotation(image_id.filePath()));
             }
         } catch (std::exception const& e) {
-            results.push_back(OrientationResult(0, 0.0, false, QString::fromLocal8Bit(e.what())));
+            results[index] = OrientationResult(0, 0.0, false, QString::fromLocal8Bit(e.what()));
         }
-    }
+    });
     OrientationDetector::applyBookRotation(results);
 
     fix_orientation::Settings* const settings = m_ptrStages->fixOrientationFilter()->getSettings();

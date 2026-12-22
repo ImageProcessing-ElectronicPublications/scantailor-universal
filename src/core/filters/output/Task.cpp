@@ -358,8 +358,10 @@ Task::process(
     Params p = m_ptrSettings->getParams(m_pageId);
     Params::Regenerate val = p.getForceReprocess();
     bool need_reprocess = val & Params::RegeneratePage;
-    // The stored output parameters do not hold the forced TIFF format, thus a current file can have the wrong format.
-    need_reprocess = need_reprocess || cli.hasTiffForceRGB() || cli.hasTiffForceGrayscale();
+    // TiffWriter gives priority to RGB too, when the user sets both options.
+    QString const forced_tiff_format(cli.hasTiffForceRGB() ? "rgb" : cli.hasTiffForceGrayscale() ? "grayscale" : "");
+    // With a force option, write the file each time, because its stored size does not show all changes.
+    need_reprocess = need_reprocess || !forced_tiff_format.isEmpty();
     if (need_reprocess) {
         val = (Params::Regenerate)(val & ~Params::RegeneratePage);
         p.setForceReprocess(val);
@@ -395,6 +397,12 @@ Task::process(
         }
 
         if (!FillZoneComparator::equal(stored_output_params->fillZones(), new_fill_zones)) {
+            need_reprocess = true;
+            break;
+        }
+
+        // The GUI keeps the forced files of a CLI run, so that the user can open and export them.
+        if (!cli.isGui() && stored_output_params->forcedTiffFormat() != forced_tiff_format) {
             need_reprocess = true;
             break;
         }
@@ -565,7 +573,7 @@ Task::process(
                 : OutputFileParams(),
                 write_speckles_file ? OutputFileParams(QFileInfo(speckles_file_path))
                 : OutputFileParams(),
-                new_picture_zones, new_fill_zones
+                new_picture_zones, new_fill_zones, forced_tiff_format
             );
 
             m_ptrSettings->setOutputParams(m_pageId, out_params);

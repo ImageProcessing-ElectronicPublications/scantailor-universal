@@ -22,10 +22,10 @@
 #include "OutputImageParams.h"
 #include "OutputFileParams.h"
 #include "ZoneSet.h"
+#include <QString>
 
 class QDomDocument;
 class QDomElement;
-class QString;
 
 namespace output
 {
@@ -37,7 +37,8 @@ public:
                  OutputFileParams const& output_file_params,
                  OutputFileParams const& automask_file_params,
                  OutputFileParams const& speckles_file_params,
-                 ZoneSet const& picture_zones, ZoneSet const& fill_zones);
+                 ZoneSet const& picture_zones, ZoneSet const& fill_zones,
+                 QString const& forced_tiff_format = QString());
 
     explicit OutputParams(QDomElement const& el);
 
@@ -72,6 +73,12 @@ public:
     {
         return m_fillZones;
     }
+
+    // Empty when no --tiff-force-* option changed the format of the output file.
+    QString const& forcedTiffFormat() const
+    {
+        return m_forcedTiffFormat;
+    }
 private:
     OutputImageParams m_outputImageParams;
     OutputFileParams m_outputFileParams;
@@ -79,6 +86,7 @@ private:
     OutputFileParams m_specklesFileParams;
     ZoneSet m_pictureZones;
     ZoneSet m_fillZones;
+    QString m_forcedTiffFormat;
 };
 
 } // namespace output

@@ -536,7 +536,7 @@ CommandLine::printHelp()
     std::cout << "\t--output-project=, -o=<project_name>" << std::endl;
     std::cout << "\t--threads=, -j=<n|auto>\t\t\t-- process n pages at the same time; default: auto, one page for each logical processor," << std::endl;
     std::cout << "\t\t\t\t\t\t   but at most one page for each GB of free memory, and fewer for large scans; with n > 1, each page uses one thread;" << std::endl;
-    std::cout << "\t\t\t\t\t\t   n is at most the number of logical processors, and 2 on 32-bit builds" << std::endl;
+    std::cout << "\t\t\t\t\t\t   n is at most the number of logical processors, and 2 on 32-bit builds; 0 is the same as auto" << std::endl;
     std::cout << "\t--pages=<file>[:L|R]|[#]<index>[-<index>][;...]" << std::endl;
     std::cout << "\t\t\t\t\t\t-- process only these pages; other pages keep their page settings and output files" << std::endl;
     std::cout << "\t\t\t\t\t\t   <file>: image name, or path (relative to the project) when names repeat;" << std::endl;

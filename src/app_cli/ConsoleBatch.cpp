@@ -544,13 +544,13 @@ threadCount(
     // The GUI thread pool has the same limit, because each page needs much memory.
     int const max_threads = WorkerThreadPool::maxThreadCount();
     QString const value = cli.threads();
-    if (!cli.hasThreads() || value == QLatin1String("auto")) {
+    if (!cli.hasThreads() || value == QLatin1String("auto") || value == QLatin1String("0")) {
         return hasSharedOutputFiles(pages, file_names) ? 1 : autoThreadCount(cli, pages, output_settings, max_threads);
     }
     bool ok = false;
     int const threads = value.toInt(&ok);
     if (!ok || threads < 1) {
-        throw std::runtime_error("Error: --threads needs a number of 1 or more, or auto.");
+        throw std::runtime_error("Error: --threads needs a number of 0 or more, or auto.");
     }
     return hasSharedOutputFiles(pages, file_names) ? 1 : std::min(threads, max_threads);
 }

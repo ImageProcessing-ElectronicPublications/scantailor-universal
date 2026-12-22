@@ -177,10 +177,12 @@ Task::process(TaskStatus const& status, FilterData const& data)
         if (!not_match) {
             ui_data.setEffectiveDeskewAngle(params->deskewAngle());
             ui_data.setMode(params->mode());
+            ui_data.setEstimator(params->mode() == MODE_AUTO ? params->estimator() : QString());
 
             Params new_params(
                 ui_data.effectiveDeskewAngle(), deps, ui_data.mode()
             );
+            new_params.setEstimator(ui_data.estimator());
             new_params.computeDeviation(m_ptrSettings->avg());
             m_ptrSettings->setPageParams(m_pageId, new_params);
         }
@@ -247,6 +249,7 @@ Task::process(TaskStatus const& status, FilterData const& data)
                 ui_data.setEffectiveDeskewAngle(0);
             }
             ui_data.setMode(MODE_AUTO);
+            ui_data.setEstimator(text_found ? QStringLiteral("text") : QStringLiteral("none"));
 
             // The CLI does not read the GUI settings file, so only its option or the default applies there.
             bool const use_picture_edges = cli.hasDeskewPictures()
@@ -258,20 +261,21 @@ Task::process(TaskStatus const& status, FilterData const& data)
                 );
                 if (picture.isReliable()) {
                     ui_data.setEffectiveDeskewAngle(picture.angle());
+                    ui_data.setEstimator(QStringLiteral("picture"));
                 }
                 if (cli.isVerbose()) {
                     std::cout << "\tdeskew: text angle " << (text_found ? -skew.angle() : 0.0)
                               << ", picture angle " << picture.angle()
                               << " (picture fraction " << picture.pictureFraction()
                               << ", confidence " << picture.confidence()
-                              << "), used: " << (picture.isReliable() ? "picture" : (text_found ? "text" : "none"))
-                              << std::endl;
+                              << "), used: " << ui_data.estimator().toStdString() << std::endl;
                 }
             }
 
             Params new_params(
                 ui_data.effectiveDeskewAngle(), deps, ui_data.mode()
             );
+            new_params.setEstimator(ui_data.estimator());
             new_params.computeDeviation(m_ptrSettings->avg());
             m_ptrSettings->setPageParams(m_pageId, new_params);
 

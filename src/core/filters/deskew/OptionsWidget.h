@@ -57,10 +57,15 @@ public:
         void setMode(AutoManualMode mode);
 
         AutoManualMode mode() const;
+
+        void setEstimator(QString const& estimator);
+
+        QString const& estimator() const;
     private:
         double m_effDeskewAngle;
         Dependencies m_deps;
         AutoManualMode m_mode;
+        QString m_estimator;
     };
 
     OptionsWidget(IntrusivePtr<Settings> const& settings,
@@ -84,6 +89,8 @@ private slots:
     void appliedToAllPages(std::set<PageId> const& pages);
 private:
     void updateModeIndication(AutoManualMode mode);
+
+    void updateEstimatorIndication();
 
     void setSpinBoxUnknownState();
 

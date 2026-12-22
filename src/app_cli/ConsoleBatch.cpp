@@ -1136,6 +1136,9 @@ ConsoleBatch::pageResult(int idx, PageId const& page_id) const
         if (params) {
             res["angle"] = params->deskewAngle();
             res["mode"] = modeToString(params->mode());
+            if (!params->estimator().isEmpty()) {
+                res["estimator"] = params->estimator();
+            }
         }
     } else if (idx == m_ptrStages->selectContentFilterIdx()) {
         std::unique_ptr<select_content::Params> const params(

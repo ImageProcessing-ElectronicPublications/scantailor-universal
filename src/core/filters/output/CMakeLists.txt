@@ -68,3 +68,5 @@ TARGET_LINK_LIBRARIES(output Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR
 ADD_DEPENDENCIES(output toplevel_ui_sources)
 
 TRANSLATION_SOURCES(scantailor-universal ${sources} ${ui_files})
+
+ADD_SUBDIRECTORY(tests)

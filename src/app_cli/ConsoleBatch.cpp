@@ -1003,30 +1003,29 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
     NullTaskStatus const status;
 
     int failures = 0;
-    ImageId loaded_image_id;
-    QImage image;
-    PageSequence const pages(m_ptrPages->toPageSequence(PAGE_VIEW));
-    std::set<PageId> const selection = selectedPages(pages);
-    for (PageInfo const& page : pages) {
-        if (selection.count(page.id()) == 0) {
-            continue;
-        }
-        QString const stem(QFileInfo(m_outFileNameGen.fileNameFor(page.id())).completeBaseName());
+    std::mutex mutex;
+    auto const dump_page = [&](PageInfo const& page, QImage& image) {
+        QString stem;
         QString error;
+        bool page_write_failed = false;
         try {
             PreviewCollector collector;
             std::unique_ptr<select_content::Params> params;
-            if (collectPage(*task, sc_settings, page, collector)) {
-                params = sc_settings.getPageParams(page.id());
+            {
+                // The cache tasks and the file names use data that all pages share.
+                std::lock_guard<std::mutex> const lock(mutex);
+                stem = QFileInfo(m_outFileNameGen.fileNameFor(page.id())).completeBaseName();
+                if (collectPage(*task, sc_settings, page, collector)) {
+                    params = sc_settings.getPageParams(page.id());
+                }
             }
             if (!params.get()) {
                 throw std::runtime_error("filters 1-4 are not complete for this page");
             }
 
             // The two pages of a split image use the same image, thus load it one time only.
-            if (!(loaded_image_id == page.imageId())) {
+            if (image.isNull()) {
                 image = ImageLoader::load(page.imageId());
-                loaded_image_id = page.imageId();
             }
             if (image.isNull()) {
                 throw std::runtime_error("cannot load the image");
@@ -1056,14 +1055,14 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
             QJsonObject files;
             QString const content_file(stem + "_content.png");
             if (!saveMask(content_mask.image(), dir.filePath(content_file))) {
-                write_failed = true;
+                page_write_failed = true;
                 throw std::runtime_error("cannot write " + std::string(content_file.toLocal8Bit().constData()));
             }
             files["content"] = content_file;
             if (!finder_masks.text.isNull()) {
                 QString const text_file(stem + "_text.png");
                 if (!saveMask(finder_masks.text, dir.filePath(text_file))) {
-                    write_failed = true;
+                    page_write_failed = true;
                     throw std::runtime_error("cannot write " + std::string(text_file.toLocal8Bit().constData()));
                 }
                 files["text"] = text_file;
@@ -1071,7 +1070,7 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
             if (!finder_masks.garbage.isNull()) {
                 QString const garbage_file(stem + "_garbage.png");
                 if (!saveMask(finder_masks.garbage, dir.filePath(garbage_file))) {
-                    write_failed = true;
+                    page_write_failed = true;
                     throw std::runtime_error("cannot write " + std::string(garbage_file.toLocal8Bit().constData()));
                 }
                 files["garbage"] = garbage_file;
@@ -1125,10 +1124,11 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
             QFile json_file(dir.filePath(stem + ".json"));
             if (!json_file.open(QIODevice::WriteOnly | QIODevice::Truncate)
                     || json_file.write(QJsonDocument(out).toJson(QJsonDocument::Indented)) < 0) {
-                write_failed = true;
+                page_write_failed = true;
                 throw std::runtime_error("cannot write " + std::string((stem + ".json").toLocal8Bit().constData()));
             }
             if (cli.isVerbose()) {
+                std::lock_guard<std::mutex> const lock(mutex);
                 std::cout << "Masks: " << dir.filePath(stem).toLocal8Bit().constData() << "\n";
             }
         } catch (std::exception const& e) {
@@ -1136,6 +1136,8 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
         }
 
         if (!error.isEmpty()) {
+            std::lock_guard<std::mutex> const lock(mutex);
+            write_failed = write_failed || page_write_failed;
             ++failures;
             ++m_warnings;
             std::cerr << "Warning: no masks for " << stem.toLocal8Bit().constData() << ": "
@@ -1150,7 +1152,28 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
                 printJsonLine(ev);
             }
         }
+    };
+
+    // The pages of one image stay in one thread, so that each image loads one time only.
+    std::vector<std::vector<PageInfo> > images;
+    PageSequence const pages(m_ptrPages->toPageSequence(PAGE_VIEW));
+    std::set<PageId> const selection = selectedPages(pages);
+    for (PageInfo const& page : pages) {
+        if (selection.count(page.id()) == 0) {
+            continue;
+        }
+        if (images.empty() || !(images.back().front().imageId() == page.imageId())) {
+            images.emplace_back();
+        }
+        images.back().push_back(page);
     }
+    int const threads = threadCount(cli, *m_ptrPages, m_outFileNameGen, *m_ptrStages->outputFilter()->getSettings());
+    runPages(static_cast<int>(images.size()), threads, [&](int const index) {
+        QImage image;
+        for (PageInfo const& page : images[index]) {
+            dump_page(page, image);
+        }
+    });
 
     return failures;
 }

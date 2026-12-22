@@ -50,6 +50,9 @@ OutputImageParams::OutputImageParams(QSize const& out_image_size, QRect const& c
         m_TiffCompression(tiff_compression_bw),
         m_TiffCompressionColor(tiff_compression_color),
         m_blackOnWhite(true),
+        m_grayscaleMeasured(false),
+        m_grayscaleChroma(-1.0),
+        m_grayscaleDetected(false),
         m_outputRotation(0)
 {
     // For historical reasons, we disregard post-cropping and post-scaling here.
@@ -70,6 +73,9 @@ OutputImageParams::OutputImageParams(QDomElement const& el)
         // A project without the second name has one name for both, as in older versions and when the two settings are equal.
         m_TiffCompressionColor(el.attribute("tiff-compression-non-bw", el.attribute("tiff-compression"))),
         m_blackOnWhite(el.attribute("blackOnWhite", "1") == "1"),
+        m_grayscaleMeasured(el.hasAttribute("grayscaleDetected")),
+        m_grayscaleChroma(el.attribute("grayscaleChroma", "-1").toDouble()),
+        m_grayscaleDetected(el.attribute("grayscaleDetected", "0") == "1"),
         m_outputRotation(Params::normalizeOutputRotation(el.attribute("outputRotation").toInt()))
 {
 }
@@ -95,6 +101,13 @@ OutputImageParams::toXml(QDomDocument& doc, QString const& name) const
     }
     if (!m_blackOnWhite) {
         el.setAttribute("blackOnWhite", "0");
+    }
+    // Only pages with the automatic detection get these attributes, so that other projects stay the same.
+    if (m_grayscaleMeasured) {
+        el.setAttribute("grayscaleDetected", m_grayscaleDetected ? "1" : "0");
+        if (m_grayscaleChroma >= 0.0) {
+            el.setAttribute("grayscaleChroma", QString::number(m_grayscaleChroma, 'f', 2));
+        }
     }
     if (m_outputRotation != 0) {
         el.setAttribute("outputRotation", m_outputRotation);

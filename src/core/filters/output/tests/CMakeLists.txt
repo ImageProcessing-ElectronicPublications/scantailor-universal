@@ -4,6 +4,7 @@ SET(
         sources
         main.cpp
         TestBlackWhiteOptions.cpp
+        TestOutputImageParams.cpp
 )
 SOURCE_GROUP("Sources" FILES ${sources})
 

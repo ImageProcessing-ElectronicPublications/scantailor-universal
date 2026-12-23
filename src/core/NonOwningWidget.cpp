@@ -25,7 +25,9 @@ NonOwningWidget::NonOwningWidget(QWidget* parent)
 
 NonOwningWidget::~NonOwningWidget()
 {
-    for (QObject* child : children()) {
+    // setParent() changes the list of children, thus the loop needs a copy.
+    QObjectList const child_list(children());
+    for (QObject* child : child_list) {
         if (QWidget* widget = dynamic_cast<QWidget*>(child)) {
             widget->setParent(0);
         }

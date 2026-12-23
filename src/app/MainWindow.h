@@ -252,6 +252,10 @@ private slots:
 
     void showAboutDialog();
 
+    void handleOutOfMemorySituation();
+
+    void stopExport();
+
     void openExportDialog();
 
     void on_actionAbout_Qt_triggered();
@@ -430,6 +434,7 @@ private:
     std::unique_ptr<PageOrientationPropagator> m_ptrPageOrientationPropagator;
     std::unique_ptr<QWidget> m_ptrBatchProcessingWidget;
     std::unique_ptr<ProcessingIndicationWidget> m_ptrProcessingIndicationWidget;
+    std::unique_ptr<OutOfMemoryDialog> m_ptrOutOfMemoryDialog;
     boost::function<bool()> m_checkBeepWhenFinished;
     SelectedPage m_selectedPage;
     QObjectCleanupHandler m_optionsWidgetCleanup;
@@ -445,7 +450,7 @@ private:
 public Q_SLOTS:
     void exportRequestedReprocessing(const PageId& page_id, QImage* fore_subscan);
 private:
-    exporting::ExportDialog* m_p_export_dialog;
+    QPointer<exporting::ExportDialog> m_p_export_dialog;
     exporting::ExportThread* m_p_export_thread;
 //Original_Foreground_Mixed
     std::unique_ptr<ThumbnailSequence> m_ptrThumbSequence_export;

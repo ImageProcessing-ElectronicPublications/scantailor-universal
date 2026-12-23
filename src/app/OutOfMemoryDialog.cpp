@@ -57,8 +57,11 @@ OutOfMemoryDialog::setParams(
     m_selectedPage = selected_page;
     m_outFileNameGen = out_file_name_gen;
 
+    // The user can close the project before this dialog opens, and an empty project must not replace a good file.
+    bool const have_project = pages->numImages() > 0;
     // "Save Project As" asks before it replaces a file, but "Save Project" does not.
-    ui.saveProjectBtn->setVisible(!project_file.isEmpty() && !project_file_changed_on_disk);
+    ui.saveProjectBtn->setVisible(have_project && !project_file.isEmpty() && !project_file_changed_on_disk);
+    ui.saveProjectAsBtn->setVisible(have_project);
 }
 
 void

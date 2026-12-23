@@ -26,6 +26,7 @@
 
 class FilterUiInterface;
 class PageId;
+class PageSequence;
 class ProjectReader;
 class ProjectWriter;
 class AbstractRelinker;
@@ -63,7 +64,7 @@ public:
 
     virtual void preUpdateUI(FilterUiInterface* ui, PageId const& page_id) = 0;
 
-    virtual void updateStatistics() {}
+    virtual void updateStatistics(PageSequence const& pages) {}
 
     virtual QDomElement saveSettings(
         ProjectWriter const& writer, QDomDocument& doc) const = 0;

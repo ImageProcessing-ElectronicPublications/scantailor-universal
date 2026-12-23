@@ -934,8 +934,9 @@ ConsoleBatch::process()
     }
 
     // update statistics for executed filters
+    PageSequence const project_pages = m_ptrPages->toPageSequence(PAGE_VIEW);
     for (int j = 0; j <= endFilterIdx; j++) {
-        m_ptrStages->filterAt(j)->updateStatistics();
+        m_ptrStages->filterAt(j)->updateStatistics(project_pages);
     }
 
     if (!load_error.empty()) {

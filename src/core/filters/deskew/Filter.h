@@ -22,6 +22,7 @@
 #include "NonCopyable.h"
 #include "AbstractFilter.h"
 #include "PageView.h"
+#include "PageSequence.h"
 #include "IntrusivePtr.h"
 #include "FilterResult.h"
 #include "SafeDeletingQObjectPtr.h"
@@ -61,9 +62,9 @@ public:
 
     virtual void preUpdateUI(FilterUiInterface* ui, PageId const& page_id);
 
-    virtual void updateStatistics()
+    virtual void updateStatistics(PageSequence const& pages)
     {
-        m_ptrSettings->updateDeviation();
+        m_ptrSettings->updateDeviation(pages.asPageIdSet());
     }
 
     virtual int selectedPageOrder() const;

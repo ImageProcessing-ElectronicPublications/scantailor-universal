@@ -9,76 +9,49 @@ on:
 
 jobs:
 
+  # MSYS2 gives GCC and ready packages of Qt and the libraries. The code of GCC is faster than the code of MSVC.
+  # windows-Qt5.yml still builds the project with MSVC.
   windows-Qt6:
     runs-on: windows-latest
-    env:
-      VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg-bincache
-    # NB: see https://github.com/actions/runner-images/blob/main/images/windows/Windows2022-Readme.md for what's available in this image
     steps:
-      - name: Install Qt6
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.9.0'
-          host: 'windows'
-          target: 'desktop'
-          arch: 'win64_msvc2022_64'
-          install-deps: 'true'
-      - uses: actions/checkout@v4 # must be before access to "${{ github.workspace }}\.build\st-vcpkg-triplets"
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Prepare vcpkg binary cache dir
-        run: New-Item -ItemType Directory -Force -Path "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
-        shell: powershell
-      - name: Cache vcpkg binaries
-        uses: actions/cache@v4
+      - uses: msys2/setup-msys2@v2
         with:
-          path: C:\vcpkg-bincache
-          # release.yml uses the same key, so that a tag build can use the cache of the master builds.
-          # Each run saves a new cache, because vcpkg on the runner changes and an old exact key is never written again.
-          key: vcpkg-bin-${{ runner.os }}-${{ hashFiles('.build/st-vcpkg-triplets/**') }}-${{ github.run_id }}
-          restore-keys: |
-            vcpkg-bin-${{ runner.os }}-${{ hashFiles('.build/st-vcpkg-triplets/**') }}-
-            vcpkg-bin-${{ runner.os }}-
-      - name: build deps
-        env:
-          VCPKG_BUILD_TYPE: Release
-        run: |
-          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
-          C:\vcpkg\vcpkg install zlib tiff libpng openjpeg libjpeg-turbo exiv2 opengl pkgconf libmupdf mujs harfbuzz[freetype] gumbo freetype jbig2dec --overlay-triplets "${{ github.workspace }}\.build\st-vcpkg-triplets" --triplet x64-windows-dynamic-boost-static
-      - name: Install boost
-        env:
-          VCPKG_BUILD_TYPE: Release
-        run: |
-          C:\vcpkg\vcpkg install boost-core boost-foreach boost-bind boost-multi-index boost-mpl boost-test boost-iterator boost-intrusive boost-random boost-range boost-type-traits --overlay-triplets "${{ github.workspace }}\.build\st-vcpkg-triplets" --triplet x64-windows-dynamic-boost-static
+          msystem: UCRT64
+          update: true
+          pacboy: >-
+            toolchain:p cmake:p ninja:p qt6-base:p qt6-svg:p qt6-tools:p qt6-translations:p
+            boost:p libtiff:p libjpeg-turbo:p libpng:p zlib:p openjpeg2:p exiv2:p
+            libmupdf:p freetype:p harfbuzz:p gumbo-parser:p jbig2dec:p mujs:p
       - name: build project
-        env:
-          QT_VER: 'Qt6'
-          # must be passed in cmd line
-          CMAKE_BUILD_TYPE: Release
-          CMAKE_BUILD_PARALLEL_LEVEL: 8
-          QT_ROOT_DIR: '${{ github.workspace }}\Qt\6.9.0\msvc2022_64\'
-          CMAKE_PREFIX_PATH: '${{ github.workspace }}\Qt\6.9.0\msvc2022_64\'
-          CMAKE_TOOLCHAIN_FILE: 'C:\vcpkg\scripts\buildsystems\vcpkg.cmake'
-          VCPKG_OVERLAY_TRIPLETS: '${{ github.workspace }}\.build\st-vcpkg-triplets' # https://github.com/microsoft/vcpkg/discussions/33256#discussioncomment-6761851
-          VCPKG_TARGET_TRIPLET: 'x64-windows-dynamic-boost-static'
+        shell: msys2 {0}
         run: |
-          .build\build.ps1 -DPath "C:\vcpkg\installed\${{ env.VCPKG_TARGET_TRIPLET }}" -ReleaseType "${{ env.CMAKE_BUILD_TYPE }}" -DCMAKE_CXX_STANDARD=11 -DENABLE_TESTS=on -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF -DQtPkgList="${{ env.QT_VER }}"  -DVCPKG_TARGET_TRIPLET="${{ env.VCPKG_TARGET_TRIPLET }}" -verbose
-        shell: powershell
+          bin=$(cygpath -m /ucrt64/bin)
+          # The installer rules of the project do not know the DLL names of MSYS2.
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQtPkgList=Qt6 -DENABLE_TESTS=on \
+            -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_PREFIX_PATH="$(cygpath -m /ucrt64)" \
+            -DLIBPNG_DLL="$(ls $bin/libpng16-*.dll)" -DLIBJPEG_DLL="$(ls $bin/libjpeg-*.dll)" \
+            -DLIBTIFF_DLL="$(ls $bin/libtiff-*.dll)" -DOPENJPEG_DLL="$(ls $bin/libopenjp2-*.dll)"
+          grep -q 'ENABLE_MUPDF' build/build.ninja
+          cmake --build build
       - name: Run autotests
+        shell: msys2 {0}
         env:
           QT_QPA_PLATFORM: 'offscreen'
           # The offscreen platform on Windows reads fonts only from this folder, and the skew test draws text.
           QT_QPA_FONTDIR: 'C:\Windows\Fonts'
-          CMAKE_BUILD_TYPE: Release
-        run: .build\test.ps1 -ReleaseType "${{ env.CMAKE_BUILD_TYPE }}"
-        shell: powershell
+        run: |
+          # Without this path, Qt can look for its plugins only next to the test program.
+          export QT_PLUGIN_PATH="$(cygpath -m /ucrt64/share/qt6/plugins)"
+          ctest --test-dir build --output-on-failure --timeout 300
       - name: Collect the portable bundle and test the CLI
-        shell: powershell
-        run: .build\collect-portable.ps1
+        shell: msys2 {0}
+        run: .build/collect-portable.sh
       # The portable bundle of each push and PR lets testers use a change before a release.
       - uses: actions/upload-artifact@v4
         with:
           name: scantailor-universal-windows-x64-portable
           path: dist/
           retention-days: 30
-

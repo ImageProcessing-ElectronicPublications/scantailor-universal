@@ -46,6 +46,7 @@ SET(
         SystemLoadWidget.cpp SystemLoadWidget.h
         MainWindow.cpp MainWindow.h
         main.cpp
+        ../core/BlockCacheOperators.cpp
         ExportDialog.cpp ExportDialog.h
         StartBatchProcessingDialog.cpp StartBatchProcessingDialog.h
         AutoSaveTimer.cpp AutoSaveTimer.h

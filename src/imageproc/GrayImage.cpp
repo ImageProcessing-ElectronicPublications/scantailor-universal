@@ -16,6 +16,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "BlockCache.h"
 #include "GrayImage.h"
 #include "Grayscale.h"
 #include <new>
@@ -29,7 +30,7 @@ GrayImage::GrayImage(QSize size)
         return;
     }
 
-    m_image = QImage(size, QImage::Format_Indexed8);
+    m_image = block_cache::createImage(size, QImage::Format_Indexed8);
     m_image.setColorTable(createGrayscalePalette());
     if (m_image.isNull()) {
         throw std::bad_alloc();

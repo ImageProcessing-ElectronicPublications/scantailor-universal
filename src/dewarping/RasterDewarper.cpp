@@ -16,6 +16,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "imageproc/BlockCache.h"
 #include "RasterDewarper.h"
 #include "CylindricalSurfaceDewarper.h"
 #include "HomographicTransform.h"
@@ -499,7 +500,7 @@ QImage dewarpRgb(
     CylindricalSurfaceDewarper const& distortion_model,
     QRectF const& model_domain, QColor const& bg_color)
 {
-    QImage dst(dst_size, QImage::Format_RGB32);
+    QImage dst(imageproc::block_cache::createImage(dst_size, QImage::Format_RGB32));
     dst.fill(bg_color.rgb());
     dewarpGeneric<RgbColorMixer<MixingWeight>, uint32_t>(
         (uint32_t const*)src.bits(), src.size(), src.bytesPerLine() / 4,
@@ -514,7 +515,7 @@ QImage dewarpArgb(
     CylindricalSurfaceDewarper const& distortion_model,
     QRectF const& model_domain, QColor const& bg_color)
 {
-    QImage dst(dst_size, QImage::Format_ARGB32);
+    QImage dst(imageproc::block_cache::createImage(dst_size, QImage::Format_ARGB32));
     dst.fill(bg_color.rgba());
     dewarpGeneric<ArgbColorMixer<MixingWeight>, uint32_t>(
         (uint32_t const*)src.bits(), src.size(), src.bytesPerLine() / 4,

@@ -16,6 +16,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "BlockCache.h"
 #include "Transform.h"
 #include "Grayscale.h"
 #include "GrayImage.h"
@@ -520,7 +521,7 @@ QImage transform(
     } else {
         if (src.hasAlphaChannel() || qAlpha(outside_pixels.rgba()) != 0xff) {
             QImage const src_argb32(src.convertToFormat(QImage::Format_ARGB32));
-            QImage dst(dst_rect.size(), QImage::Format_ARGB32);
+            QImage dst(block_cache::createImage(dst_rect.size(), QImage::Format_ARGB32));
             transformGeneric<uint32_t, ARGB32>(
                 (uint32_t const*)src_argb32.bits(), src_argb32.bytesPerLine() / 4, src_argb32.size(),
                 (uint32_t*)dst.bits(), dst.bytesPerLine() / 4, xform, dst_rect,
@@ -529,7 +530,7 @@ QImage transform(
             return dst;
         } else {
             QImage const src_rgb32(src.convertToFormat(QImage::Format_RGB32));
-            QImage dst(dst_rect.size(), QImage::Format_RGB32);
+            QImage dst(block_cache::createImage(dst_rect.size(), QImage::Format_RGB32));
             transformGeneric<uint32_t, RGB32>(
                 (uint32_t const*)src_rgb32.bits(), src_rgb32.bytesPerLine() / 4, src_rgb32.size(),
                 (uint32_t*)dst.bits(), dst.bytesPerLine() / 4, xform, dst_rect,

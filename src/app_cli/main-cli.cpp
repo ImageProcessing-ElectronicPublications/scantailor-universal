@@ -50,6 +50,7 @@
 #include <QSettings>
 #include "config.h"
 #include "ImageLoader.h"
+#include "imageproc/BlockCache.h"
 #include "imageproc/OrientationDetector.h"
 
 // A check of many files must not change a project, thus this mode only reads the images and prints the results.
@@ -131,6 +132,10 @@ int main(int argc, char** argv)
     // One arena that keeps big page buffers lets later pages reuse them, so the kernel maps and clears less memory.
     mallopt(M_ARENA_MAX, 1);
     mallopt(M_MMAP_THRESHOLD, 1 << 30);
+#endif
+#ifdef _WIN32
+    // Windows gives each big block back to the system, and a new block costs a page fault for each 4 KB.
+    imageproc::block_cache::enable();
 #endif
     openmp_wait_policy::usePassiveWait(argv);
     Q_INIT_RESOURCE(core_resources);

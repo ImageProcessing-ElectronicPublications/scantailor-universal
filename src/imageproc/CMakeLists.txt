@@ -4,6 +4,7 @@ SET(
         sources
         Constants.h Constants.cpp
         BinaryImage.cpp BinaryImage.h
+        BlockCache.cpp BlockCache.h
         BinaryThreshold.cpp BinaryThreshold.h
         SlicedHistogram.cpp SlicedHistogram.h
         ByteOrder.h BWColor.h

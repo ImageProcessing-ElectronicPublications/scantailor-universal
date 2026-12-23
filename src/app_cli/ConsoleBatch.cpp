@@ -766,6 +766,10 @@ ConsoleBatch::process()
         parsePageFilter(cli.pages(), split_in_run);
     }
 
+    if (cli.hasLayoutDirection() && cli.getLayoutDirection() != m_ptrPages->layoutDirection()) {
+        changeLayoutDirection(cli.getLayoutDirection());
+    }
+
     // Stop before the filters write output or change settings, because these images will fail later.
     checkImageFiles();
 
@@ -1224,6 +1228,62 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
     runPagesByImage(*m_ptrPages, selectedPages(m_ptrPages->toPageSequence(PAGE_VIEW)), threads, dump_page);
 
     return failures;
+}
+
+void
+ConsoleBatch::changeLayoutDirection(Qt::LayoutDirection const direction)
+{
+    // The new direction renames the output files of all split pages, but --pages promises to keep the other pages.
+    if (m_hasPageFilter) {
+        throw std::runtime_error("--layout-direction changes all pages of the project, so use it without --pages.");
+    }
+
+    // The GUI names an empty page after the half of an image before it, for example 0001_2R&ep1000.
+    static QRegularExpression const empty_page_rx("_[12]([LR])&ep\\d+$");
+
+    int old_files = 0;
+    for (PageInfo const& page : m_ptrPages->toPageSequence(PAGE_VIEW)) {
+        ImageId const& image_id = page.imageId();
+        QString name;
+        int label = 0;
+        QRegularExpressionMatch empty_page;
+        if (page.id().subPage() == PageId::SINGLE_PAGE) {
+            m_ptrDisambiguator->getLabelAndOverridenFilename(image_id.filePath(), image_id.page(), label, name);
+            empty_page = empty_page_rx.match(name);
+            if (!empty_page.hasMatch()) {
+                continue;
+            }
+        }
+        if (QFile::exists(m_outFileNameGen.filePathFor(page.id()))) {
+            ++old_files;
+        }
+        if (empty_page.hasMatch()) {
+            // The number is the position in the spread and stays, thus only the letter of the half changes.
+            name.replace(empty_page.capturedStart(1), 1, empty_page.captured(1) == "L" ? "R" : "L");
+            m_ptrDisambiguator->registerFile(image_id.filePath(), image_id.page(), &name);
+        }
+        // A file from an earlier direction can have the new name, so filter 6 must write each file again.
+        m_ptrStages->outputFilter()->getSettings()->removeOutputParams(page.id());
+    }
+
+    m_ptrPages->setLayoutDirection(direction);
+    m_outFileNameGen = OutputFileNameGenerator(m_ptrDisambiguator, m_outFileNameGen.outDir(), direction);
+
+    if (old_files > 0) {
+        QString const message(QString(
+            "The new layout direction changes the output file names, and %1 file(s) with the old names stay in the output directory."
+        ).arg(old_files));
+        ++m_warnings;
+        std::cerr << "Warning: " << message.toLocal8Bit().constData() << std::endl;
+        if (CommandLine::get().isJsonProgress()) {
+            QJsonObject ev;
+            ev["event"] = QStringLiteral("warning");
+            ev["warning"] = QStringLiteral("old_output_files");
+            ev["files"] = old_files;
+            ev["message"] = message;
+            printJsonLine(ev);
+        }
+    }
 }
 
 void

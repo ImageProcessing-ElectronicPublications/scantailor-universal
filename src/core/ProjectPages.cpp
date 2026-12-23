@@ -104,6 +104,13 @@ ProjectPages::layoutDirection() const
 }
 
 void
+ProjectPages::setLayoutDirection(Qt::LayoutDirection const layout_direction)
+{
+    QMutexLocker locker(&m_mutex);
+    initSubPagesInOrder(layout_direction);
+}
+
+void
 ProjectPages::initSubPagesInOrder(Qt::LayoutDirection const layout_direction)
 {
     if (layout_direction == Qt::LeftToRight) {

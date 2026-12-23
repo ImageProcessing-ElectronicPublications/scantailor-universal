@@ -251,6 +251,15 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    // A wrong value must not change the direction of a project to the default one.
+    if (cli.hasLayoutDirection() && !cli.isLayoutDirectionValid()) {
+        std::cerr << "Use --layout-direction=<lr|rl>." << std::endl;
+        if (json) {
+            printRunError(QStringLiteral("invalid --layout-direction value"));
+        }
+        return 1;
+    }
+
     // The parser only reads the options, so the CLI makes the directory of --output-dir here.
     if (!cli.outputDirectory().isEmpty() && !QDir().mkpath(cli.outputDirectory())) {
         std::cerr << "Cannot make the output directory: " << cli.outputDirectory().toStdString() << std::endl;

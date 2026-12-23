@@ -462,7 +462,9 @@ CommandLine::printHelp()
     std::cout << "\t\t\t  1: one page layout" << std::endl;
     std::cout << "\t\t\t1.5: one page layout but cutting is needed" << std::endl;
     std::cout << "\t\t\t  2: two page layout" << std::endl;
-    std::cout << "\t--layout-direction=, -ld=<lr|rl>\t-- default: lr" << std::endl;
+    std::cout << "\t--layout-direction=, -ld=<lr|rl>\t-- default: lr, and a project keeps its own direction;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   it sets the order and the output file names (1L, 2R) of the two halves of an image," << std::endl;
+    std::cout << "\t\t\t\t\t\t   so for a project, it does not work together with --pages" << std::endl;
     std::cout << "\t--orientation=<left|right|upsidedown|none|auto>\n\t\t\t\t\t\t-- default: none" << std::endl;
     std::cout << "\t\t\t\t\t\t   auto: find the rotation of each image from its text; an image without a clear result keeps its rotation;" << std::endl;
     std::cout << "\t\t\t\t\t\t   with --pages, it also reads the other images of the project to find the book rotation" << std::endl;

@@ -170,6 +170,11 @@ public:
     {
         return contains("layout-direction") && !m_options["layout-direction"].isEmpty();
     }
+    bool isLayoutDirectionValid() const
+    {
+        QString const value(m_options["layout-direction"].toLower());
+        return value == "lr" || value == "rl";
+    }
     bool hasStartFilterIdx() const
     {
         return contains("start-filter") && !m_options["start-filter"].isEmpty();

@@ -102,6 +102,8 @@ private:
     std::map<ImageId, imageproc::OrientationResult> m_orientationResults;
     std::map<PageId, imageproc::OrientationResult> m_outputRotationResults;
 
+    void changeLayoutDirection(Qt::LayoutDirection direction);
+
     void parsePageFilter(QString const& value, bool split_in_run);
     std::set<PageId> selectedPages(PageSequence const& pages) const;
 

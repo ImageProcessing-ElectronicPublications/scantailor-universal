@@ -64,6 +64,8 @@ public:
 
     Qt::LayoutDirection layoutDirection() const;
 
+    void setLayoutDirection(Qt::LayoutDirection layout_direction);
+
     PageSequence toPageSequence(PageView view) const;
 
     void listRelinkablePaths(VirtualFunction1<void, RelinkablePath const&>& sink) const;

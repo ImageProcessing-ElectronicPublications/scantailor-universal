@@ -128,6 +128,7 @@
 #include <QPalette>
 #include <QStyle>
 #include "settings/ini_keys.h"
+#include "imageproc/BlockCache.h"
 #include <QDomDocument>
 #include <QSortFilterProxyModel>
 #include <QFileSystemModel>
@@ -1688,6 +1689,9 @@ MainWindow::startBatchProcessing()
             : ProcessingTaskQueue::SEQUENTIAL_ORDER
         )
     );
+#ifdef _WIN32
+    imageproc::block_cache::enable();
+#endif
 
     PageInfo start_page = processAll ? m_ptrThumbSequence->firstPage() : m_ptrThumbSequence->selectionLeader();
     PageInfo page = start_page;
@@ -1734,6 +1738,9 @@ MainWindow::stopBatchProcessing(MainAreaAction main_area)
 
     m_ptrBatchQueue->cancelAndClear();
     m_ptrBatchQueue.reset();
+#ifdef _WIN32
+    imageproc::block_cache::disable();
+#endif
 
     filterList->setBatchProcessingInProgress(false);
     filterList->setEnabled(true);

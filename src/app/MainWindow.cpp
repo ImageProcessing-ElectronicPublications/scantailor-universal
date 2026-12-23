@@ -156,6 +156,7 @@ MainWindow::MainWindow()
         m_ignorePageOrderingChanges(0),
         m_debug(false),
         m_closing(false),
+        m_p_export_thread(nullptr),
         m_docking_enabled(true),
         m_autosave_timer(nullptr),
         m_projectReloadPending(false),
@@ -361,6 +362,14 @@ MainWindow::MainWindow()
 
     //Process settings
     settingsChanged();
+
+    // The dialog must exist before the memory is full, and its texts need the language from the settings.
+    m_ptrOutOfMemoryDialog.reset(new OutOfMemoryDialog);
+    connect(
+        &OutOfMemoryHandler::instance(),
+        SIGNAL(outOfMemory()), SLOT(handleOutOfMemorySituation())
+    );
+
     QByteArray arr = settings.value(_key_app_state).toByteArray();
     if (!arr.isEmpty()) {
         restoreState(arr);
@@ -1672,7 +1681,6 @@ MainWindow::startBatchProcessing()
     if (show_dlg) {
         StartBatchProcessingDialog dialog(this, processAll);
 
-        dialog.show();
         if (! dialog.exec()) {
             return;
         }
@@ -2361,6 +2369,64 @@ MainWindow::SetStartExport()
     m_p_export_dialog->setStartExport();
 }
 //end of modified by monday2000
+
+void
+MainWindow::handleOutOfMemorySituation()
+{
+    if (m_closing || !m_ptrOutOfMemoryDialog) {
+        return;
+    }
+
+    // New pages would use the memory that the dialog needs.
+    m_ptrInteractiveQueue->cancelAndClear();
+    if (m_ptrBatchQueue) {
+        m_ptrBatchQueue->cancelAndClear();
+    }
+
+    if (QApplication::activePopupWidget()) {
+        QTimer::singleShot(500, this, SLOT(handleOutOfMemorySituation()));
+        return;
+    }
+    if (m_p_export_dialog && QApplication::activeModalWidget() == m_p_export_dialog) {
+        stopExport();
+        delete m_p_export_dialog;
+    }
+    if (m_projectFileBusy > 0 || QApplication::activeModalWidget()) {
+        // The code that opened the modal dialog still uses this window.
+        QTimer::singleShot(500, this, SLOT(handleOutOfMemorySituation()));
+        return;
+    }
+    stopExport();
+
+    m_ptrOutOfMemoryDialog->setParams(
+        m_projectFile, m_projectFileWatcher.isChangedOnDisk(),
+        m_ptrStages, m_ptrPages, m_selectedPage, m_outFileNameGen
+    );
+    m_ptrOutOfMemoryDialog->setAttribute(Qt::WA_DeleteOnClose);
+    m_ptrOutOfMemoryDialog->show();
+    m_ptrOutOfMemoryDialog.release();
+
+    // The next call can also run out of memory, thus the dialog must be open before it.
+    deleteLater();
+    closeProjectWithoutSaving();
+}
+
+void
+MainWindow::stopExport()
+{
+    if (!m_p_export_thread) {
+        return;
+    }
+    m_p_export_thread->requestInterruption();
+    // The thread can start to wait for a page after the wake-up call, thus one call is not sufficient.
+    do {
+        m_p_export_thread->continueExecution();
+    } while (!m_p_export_thread->wait(50));
+    // A request of the thread for a page can still be in the event queue.
+    QCoreApplication::removePostedEvents(this, QEvent::MetaCall);
+    delete m_p_export_thread;
+    m_p_export_thread = nullptr;
+}
 
 void
 MainWindow::showAboutDialog()
@@ -3416,6 +3482,9 @@ MainWindow::changeEvent(QEvent* event)
         case QEvent::LanguageChange:
             retranslateUi(this);
             updateWindowTitle();
+            if (m_ptrOutOfMemoryDialog) {
+                m_ptrOutOfMemoryDialog.reset(new OutOfMemoryDialog);
+            }
             break;
 
         // this event is send, if the system, language changes

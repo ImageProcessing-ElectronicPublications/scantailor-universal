@@ -36,6 +36,7 @@ public:
 
     void setParams(
         QString const& project_file, // may be empty
+        bool project_file_changed_on_disk,
         IntrusivePtr<StageSequence> const& stages,
         IntrusivePtr<ProjectPages> const& pages,
         SelectedPage const& selected_page,

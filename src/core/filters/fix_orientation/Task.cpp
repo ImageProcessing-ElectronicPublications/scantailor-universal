@@ -24,6 +24,7 @@
 #include "ImageTransformation.h"
 #include "filters/page_split/Task.h"
 #include "TaskStatus.h"
+#include "CommandLine.h"
 #include "ImageView.h"
 #include "FilterUiInterface.h"
 #include "imageproc/OrientationDetector.h"
@@ -110,6 +111,9 @@ Task::process(TaskStatus const& status, FilterData const& data)
 
     if (m_ptrNextTask) {
         return m_ptrNextTask->process(status, FilterData(data, xform));
+    } else if (!CommandLine::get().isGui()) {
+        // The CLI has no window, so it does not make the screen images.
+        return FilterResultPtr();
     } else {
         return FilterResultPtr(
                    new UiUpdater(

@@ -472,12 +472,17 @@ ConsoleBatch::createCompositeTask(
     }
     assert(fix_orientation_task);
 
-    return IntrusivePtr<LoadFileTask>(
-               new LoadFileTask(
-                   BackgroundTask::BATCH,
-                   page, m_ptrThumbnailCache, m_ptrPages, fix_orientation_task
-               )
-           );
+    IntrusivePtr<LoadFileTask> load_task(
+        new LoadFileTask(
+            BackgroundTask::BATCH,
+            page, m_ptrThumbnailCache, m_ptrPages, fix_orientation_task
+        )
+    );
+    // The first load of a new project finds if the scan is gray.
+    if (m_ptrReader || last_filter_idx > m_ptrStages->fixOrientationFilterIdx()) {
+        load_task->allowLoadLater();
+    }
+    return load_task;
 }
 
 // The GUI uses a Qt resource image for empty pages, and the CLI cannot load it, so the CLI skips these pages as before.
@@ -752,9 +757,11 @@ ConsoleBatch::process()
         m_filterPages.clear();
     }
 
-    if (endFilterIdx >= m_ptrStages->outputFilterIdx()) {
-        // The output task writes the automask only when the cache directory exists, and the GUI makes it at project load.
+    if (startFilterIdx <= endFilterIdx) {
+        // The automask and the thumbnails need the cache directory, and the GUI makes it at project load.
         Utils::maybeCreateCacheDir(m_outFileNameGen.outDir());
+        // The thumbnail cache makes its own directory only when it starts.
+        m_ptrThumbnailCache = Utils::createThumbnailCache(m_outFileNameGen.outDir());
     }
 
     bool const json = cli.isJsonProgress();

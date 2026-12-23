@@ -317,6 +317,9 @@ Task::process(TaskStatus const& status, FilterData const& data)
                    status, FilterData(data, data.xform()),
                    ui_data.pageRect(), ui_data.contentRect()
                );
+    } else if (!CommandLine::get().isGui()) {
+        // The CLI has no window, so it does not make the screen images.
+        return FilterResultPtr();
     } else {
         // Only the interactive view uses the mask, so batch runs do not make it.
         ContentMask const content_mask = m_batchProcessing

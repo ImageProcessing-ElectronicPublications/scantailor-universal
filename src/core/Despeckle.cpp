@@ -716,6 +716,21 @@ void voronoiDistances(
     }
 }
 
+// Most of a page is white, so this skips the words that have no black pixels.
+template<typename Func>
+void forEachPixelOfBlackWords(uint32_t const* const line, int const width, Func const func)
+{
+    for (int begin = 0; begin < width; begin += 32) {
+        if (line[begin >> 5] == 0) {
+            continue;
+        }
+        int const end = std::min(begin + 32, width);
+        for (int x = begin; x < end; ++x) {
+            func(x);
+        }
+    }
+}
+
 } // anonymous namespace
 
 BinaryImage
@@ -750,6 +765,9 @@ Despeckle::despeckleInPlace(
     int const height = image.height();
 
     uint32_t* const cmap_data = cmap.data();
+    BinaryImage const& source_image = image;
+    uint32_t const* const source_data = source_image.data();
+    int const source_stride = source_image.wordsPerLine();
 
     // Count the number of pixels and a bounding rect of each component.
     int const cmap_stride = cmap.stride();
@@ -759,12 +777,12 @@ Despeckle::despeckleInPlace(
         std::vector<BoundingBox> bounding_boxes_l(cmap.maxLabel() + 1);
         #pragma omp for
         for (int y = 0; y < height; ++y) {
-            uint32_t* cmap_line = cmap_data + y * cmap_stride;
-            for (int x = 0; x < width; ++x) {
+            uint32_t const* cmap_line = cmap_data + y * cmap_stride;
+            forEachPixelOfBlackWords(source_data + y * source_stride, width, [&](int const x) {
                 uint32_t const label = cmap_line[x];
                 ++components_l[label].num_pixels;
                 bounding_boxes_l[label].extend(x, y);
-            }
+            });
         }
         #pragma omp critical
         {
@@ -810,9 +828,9 @@ Despeckle::despeckleInPlace(
     #pragma omp parallel for
     for (int y = 0; y < height; ++y) {
         uint32_t* cmap_line = cmap_data + y * cmap_stride;
-        for (int x = 0; x < width; ++x) {
+        forEachPixelOfBlackWords(source_data + y * source_stride, width, [&](int const x) {
             cmap_line[x] = remapping_table[cmap_line[x]];
-        }
+        });
     }
 
     if (dbg) {
@@ -1000,10 +1018,10 @@ Despeckle::despeckleInPlace(
     for (int y = 0; y < height; ++y) {
         uint32_t* image_line = image_data + y * image_stride;
         uint32_t* cmap_line = cmap_data + y * cmap_stride;
-        for (int x = 0; x < width; ++x) {
+        forEachPixelOfBlackWords(image_line, width, [&](int const x) {
             if (!components[cmap_line[x]].anchoredToBig()) {
                 image_line[x >> 5] &= ~(msb >> (x & 31));
             }
-        }
+        });
     }
 }

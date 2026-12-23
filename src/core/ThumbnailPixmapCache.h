@@ -141,6 +141,9 @@ public:
      */
     void ensureThumbnailExists(ImageId const& image_id, QImage const& image);
 
+    // This looks only for the file, and any thread can call it.
+    bool thumbnailExists(ImageId const& image_id) const;
+
     /**
      * \brief Re-create and replace the existing thumnail.
      *

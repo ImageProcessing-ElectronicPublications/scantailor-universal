@@ -18,6 +18,7 @@
 
 #include "Task.h"
 #include "TaskStatus.h"
+#include "CommandLine.h"
 #include "Filter.h"
 #include "OptionsWidget.h"
 #include "Settings.h"
@@ -126,7 +127,7 @@ Task::process(TaskStatus const& status, FilterData const& data)
 
     OrthogonalRotation const pre_rotation(data.xform().preRotation());
     Dependencies const deps(
-        data.origImage().size(), pre_rotation,
+        data.origImageSize(), pre_rotation,
         record.combinedLayoutType()
     );
 
@@ -259,6 +260,9 @@ Task::process(TaskStatus const& status, FilterData const& data)
         ImageTransformation new_xform(data.xform());
         new_xform.setPreCropArea(layout.pageOutline(m_pageInfo.id().subPage()));
         return m_ptrNextTask->process(status, FilterData(data, new_xform));
+    } else if (!CommandLine::get().isGui()) {
+        // The CLI has no window, so it does not make the screen images.
+        return FilterResultPtr();
     } else {
         return FilterResultPtr(
                    new UiUpdater(

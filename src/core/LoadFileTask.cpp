@@ -31,6 +31,10 @@
 #include "Dpm.h"
 #include "FilterData.h"
 #include "ImageLoader.h"
+#include "ImageMetadataLoader.h"
+#ifdef ENABLE_MUPDF
+#include "PdfReader.h"
+#endif
 #include <QCoreApplication>
 #include <QFile>
 #include <QDir>
@@ -68,7 +72,8 @@ LoadFileTask::LoadFileTask(
         m_imageMetadata(page.metadata()),
         m_ptrPages(pages),
         m_ptrNextTask(next_task),
-        m_loadFailed(false)
+        m_loadFailed(false),
+        m_loadLaterAllowed(false)
 {
     assert(m_ptrNextTask);
 }
@@ -80,29 +85,74 @@ LoadFileTask::~LoadFileTask()
 FilterResultPtr
 LoadFileTask::operator()()
 {
-    QImage image(ImageLoader::load(m_imageId));
-
     try {
-        throwIfCancelled();
-
-        if (image.isNull()) {
-            m_loadFailed = true;
-            return FilterResultPtr(new ErrorResult(m_imageId.filePath()));
-        } else {
-
-            if (image.isGrayscale() != m_imageMetadata.isGrayScale()) {
-                m_imageMetadata.setGrayScale(image.isGrayscale());
-                m_ptrPages->updateImageMetadata(m_imageId, m_imageMetadata);
-            }
-
-            updateImageSizeIfChanged(image);
-            overrideDpi(image);
-            m_ptrThumbnailCache->ensureThumbnailExists(m_imageId, image);
-            return m_ptrNextTask->process(*this, FilterData(m_imageId.filePath(), image));
+        QString const file_path(m_imageId.filePath());
+        if (canLoadLater()) {
+            FilterData const data(
+                file_path, m_imageMetadata.size(), Dpm(m_imageMetadata.dpi()), [this]() { return loadImage(); }
+            );
+            throwIfCancelled();
+            return m_ptrNextTask->process(*this, data);
         }
+        QImage const image(loadImage());
+        return m_ptrNextTask->process(*this, FilterData(file_path, image));
+    } catch (LoadError const&) {
+        m_loadFailed = true;
+        return FilterResultPtr(new ErrorResult(m_imageId.filePath()));
     } catch (CancelledException const&) {
         return FilterResultPtr();
     }
+}
+
+QImage
+LoadFileTask::loadImage()
+{
+    QImage image(ImageLoader::load(m_imageId));
+    throwIfCancelled();
+    if (image.isNull()) {
+        throw LoadError();
+    }
+
+    if (image.isGrayscale() != m_imageMetadata.isGrayScale()) {
+        m_imageMetadata.setGrayScale(image.isGrayscale());
+        m_ptrPages->updateImageMetadata(m_imageId, m_imageMetadata);
+    }
+
+    updateImageSizeIfChanged(image);
+    overrideDpi(image);
+    m_ptrThumbnailCache->ensureThumbnailExists(m_imageId, image);
+    return image;
+}
+
+// The thumbnail shows that an earlier run loaded the image, and a different size needs new page settings.
+bool
+LoadFileTask::canLoadLater() const
+{
+    if (!m_loadLaterAllowed || !m_ptrThumbnailCache->thumbnailExists(m_imageId)) {
+        return false;
+    }
+    if (m_imageMetadata.dpi().isNull()) {
+        // Only the loaded image can give a DPI that the project does not have.
+        return false;
+    }
+    QFile file(m_imageId.filePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+#ifdef ENABLE_MUPDF
+    if (PdfReader::canRead(file)) {
+        // The metadata of a PDF page has its size in points, not in pixels.
+        return false;
+    }
+#endif
+    int page = 0;
+    bool same_size = false;
+    ImageMetadataLoader::Status const status = ImageMetadataLoader::load(file, [&](ImageMetadata const& metadata) {
+        if (page++ == m_imageId.zeroBasedPage()) {
+            same_size = metadata.size() == m_imageMetadata.size();
+        }
+    });
+    return status == ImageMetadataLoader::LOADED && same_size;
 }
 
 void

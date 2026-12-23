@@ -127,6 +127,8 @@ public:
 
     void ensureThumbnailExists(ImageId const& image_id, QImage const& image);
 
+    bool thumbnailExists(ImageId const& image_id) const;
+
     void recreateThumbnail(ImageId const& image_id, QImage const& image);
 protected:
     static void removeThumbOfOtherQualities(QString const& thumb_file_path);
@@ -344,6 +346,12 @@ ThumbnailPixmapCache::ensureThumbnailExists(
     ImageId const& image_id, QImage const& image)
 {
     m_ptrImpl->ensureThumbnailExists(image_id, image);
+}
+
+bool
+ThumbnailPixmapCache::thumbnailExists(ImageId const& image_id) const
+{
+    return m_ptrImpl->thumbnailExists(image_id);
 }
 
 void
@@ -599,6 +607,15 @@ ThumbnailPixmapCache::Impl::ensureThumbnailExists(
     }
 }
 
+bool
+ThumbnailPixmapCache::Impl::thumbnailExists(ImageId const& image_id) const
+{
+    QMutexLocker locker(&m_mutex);
+    QString const thumb_dir(m_thumbDir);
+    locker.unlock();
+    return QFile::exists(getThumbFilePath(image_id, thumb_dir));
+}
+
 void
 ThumbnailPixmapCache::Impl::recreateThumbnail(
     ImageId const& image_id, QImage const& image)
@@ -814,7 +831,10 @@ ThumbnailPixmapCache::Impl::makeThumbnail(
     QSize to_size(image.size());
     to_size.scale(max_thumb_size, Qt::KeepAspectRatio);
 
-    if (image.format() == QImage::Format_Indexed8 && image.isGrayscale()) {
+    bool const is_gray = image.format() == QImage::Format_Grayscale8
+                         || (image.format() == QImage::Format_Indexed8 && image.isGrayscale())
+                         || (image.depth() == 1 && image.allGray());
+    if (is_gray) {
         // This will be faster than QImage::scale().
         return scaleToGray(GrayImage(image), to_size);
     }

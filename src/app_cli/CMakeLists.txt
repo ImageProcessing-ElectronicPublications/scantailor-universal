@@ -6,6 +6,7 @@ SET(
         ConsoleBatch.cpp ConsoleBatch.h
         FreeMemory.cpp FreeMemory.h
         main-cli.cpp
+        BlockCacheOperators.cpp
 )
 
 ADD_EXECUTABLE(scantailor-universal-cli ${cli_only_sources} )

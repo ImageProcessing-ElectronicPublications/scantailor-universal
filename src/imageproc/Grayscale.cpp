@@ -16,6 +16,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "BlockCache.h"
 #include "Grayscale.h"
 #include "GrayImage.h"
 #include "BinaryImage.h"
@@ -37,7 +38,7 @@ static QImage monoMsbToGrayscale(QImage const& src)
     int const width = src.width();
     int const height = src.height();
 
-    QImage dst(width, height, QImage::Format_Indexed8);
+    QImage dst(block_cache::createImage(width, height, QImage::Format_Indexed8));
     dst.setColorTable(createGrayscalePalette());
     if (width > 0 && height > 0 && dst.isNull()) {
         throw std::bad_alloc();
@@ -80,7 +81,7 @@ static QImage monoLsbToGrayscale(QImage const& src)
     int const width = src.width();
     int const height = src.height();
 
-    QImage dst(width, height, QImage::Format_Indexed8);
+    QImage dst(block_cache::createImage(width, height, QImage::Format_Indexed8));
     dst.setColorTable(createGrayscalePalette());
     if (width > 0 && height > 0 && dst.isNull()) {
         throw std::bad_alloc();
@@ -123,7 +124,7 @@ static QImage rgbToGrayscale(QImage const& src)
     int const width = src.width();
     int const height = src.height();
 
-    QImage dst(width, height, QImage::Format_Indexed8);
+    QImage dst(block_cache::createImage(width, height, QImage::Format_Indexed8));
     dst.setColorTable(createGrayscalePalette());
     if (width > 0 && height > 0 && dst.isNull()) {
         throw std::bad_alloc();
@@ -153,7 +154,7 @@ static QImage gray8ToGrayscale(QImage const& src)
     int const width = src.width();
     int const height = src.height();
 
-    QImage dst(width, height, QImage::Format_Indexed8);
+    QImage dst(block_cache::createImage(width, height, QImage::Format_Indexed8));
     dst.setColorTable(createGrayscalePalette());
     if (width > 0 && height > 0 && dst.isNull()) {
         throw std::bad_alloc();
@@ -179,7 +180,7 @@ static QImage anyToGrayscale(QImage const& src)
     int const width = src.width();
     int const height = src.height();
 
-    QImage dst(width, height, QImage::Format_Indexed8);
+    QImage dst(block_cache::createImage(width, height, QImage::Format_Indexed8));
     dst.setColorTable(createGrayscalePalette());
     if (width > 0 && height > 0 && dst.isNull()) {
         throw std::bad_alloc();

@@ -45,7 +45,7 @@ public:
 
     void performRelinking(AbstractRelinker const& relinker);
 
-    void updateDeviation();
+    void updateDeviation(std::set<PageId> const& pages);
 
     void setPageParams(PageId const& page_id, Params const& params);
 

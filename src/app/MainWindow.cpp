@@ -1765,7 +1765,7 @@ MainWindow::stopBatchProcessing(MainAreaAction main_area)
         break;
     }
 
-    m_ptrStages->filterAt(m_curFilter)->updateStatistics();
+    m_ptrStages->filterAt(m_curFilter)->updateStatistics(m_ptrPages->toPageSequence(PAGE_VIEW));
     resetThumbSequence(currentPageOrderProvider());
 
     if (m_projectReloadPending) {

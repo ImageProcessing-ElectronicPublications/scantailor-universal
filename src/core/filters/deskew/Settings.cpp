@@ -26,6 +26,7 @@
 #include "CommandLine.h"
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 namespace deskew
 {
@@ -84,27 +85,40 @@ Settings::performRelinking(AbstractRelinker const& relinker)
     m_perPagePictureEdges.swap(new_picture_edges);
 }
 
-void Settings::updateDeviation()
+void Settings::updateDeviation(std::set<PageId> const& pages)
 {
     // Batch threads can change the page parameters while the main thread calculates the statistics.
     QMutexLocker locker(&m_mutex);
 
+    // The settings also keep the pages from before a split, and these pages must not change the average.
+    std::vector<Params*> params;
+    for (PerPageParams::value_type& kv : m_perPageParams) {
+        if (pages.count(kv.first) != 0) {
+            params.push_back(&kv.second);
+        }
+    }
+    if (params.empty()) {
+        m_avg = 0.0;
+        m_sigma = 0.0;
+        return;
+    }
+
     // A task can read the average at any time, so it must never see a partial sum.
     double avg = 0.0;
-    for (PerPageParams::value_type const& kv : m_perPageParams) {
-        avg += kv.second.deskewAngle();
+    for (Params const* p : params) {
+        avg += p->deskewAngle();
     }
-    m_avg = avg / m_perPageParams.size();
+    m_avg = avg / params.size();
 #ifdef DEBUG
     std::cout << "avg skew = " << m_avg << std::endl;
 #endif
 
     double sigma2 = 0.0;
-    for (PerPageParams::value_type& kv : m_perPageParams) {
-        kv.second.computeDeviation(m_avg);
-        sigma2 += kv.second.deviation() * kv.second.deviation();
+    for (Params* p : params) {
+        p->computeDeviation(m_avg);
+        sigma2 += p->deviation() * p->deviation();
     }
-    sigma2 = sigma2 / m_perPageParams.size();
+    sigma2 = sigma2 / params.size();
     m_sigma = sqrt(sigma2);
 #ifdef DEBUG
     std::cout << "sigma2 = " << sigma2 << std::endl;

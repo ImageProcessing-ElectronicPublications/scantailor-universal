@@ -24,6 +24,7 @@
 #include "settings/ini_keys.h"
 #include <cmath>
 #include <iostream>
+#include <vector>
 #include "CommandLine.h"
 
 namespace select_content
@@ -65,28 +66,41 @@ Settings::performRelinking(AbstractRelinker const& relinker)
     m_pageParams.swap(new_params);
 }
 
-void Settings::updateDeviation()
+void Settings::updateDeviation(std::set<PageId> const& pages)
 {
     // Batch threads can change the page parameters while the main thread calculates the statistics.
     QMutexLocker locker(&m_mutex);
 
+    // The settings also keep the pages from before a split, and these pages must not change the average.
+    std::vector<Params*> params;
+    for (PageParams::value_type& kv : m_pageParams) {
+        if (pages.count(kv.first) != 0) {
+            params.push_back(&kv.second);
+        }
+    }
+    if (params.empty()) {
+        m_avg = 0.0;
+        m_sigma = 0.0;
+        return;
+    }
+
     // A task can read the average at any time, so it must never see a partial sum.
     double avg = 0.0;
-    for (PageParams::value_type& kv : m_pageParams) {
-        kv.second.computeDeviation(0.0);
-        avg += -1 * kv.second.deviation();
+    for (Params* p : params) {
+        p->computeDeviation(0.0);
+        avg += -1 * p->deviation();
     }
-    m_avg = avg / double(m_pageParams.size());
+    m_avg = avg / double(params.size());
 #ifdef DEBUG
     std::cout << "avg_content = " << m_avg << std::endl;
 #endif
 
     double sigma2 = 0.0;
-    for (PageParams::value_type& kv : m_pageParams) {
-        kv.second.computeDeviation(m_avg);
-        sigma2 += kv.second.deviation() * kv.second.deviation();
+    for (Params* p : params) {
+        p->computeDeviation(m_avg);
+        sigma2 += p->deviation() * p->deviation();
     }
-    sigma2 = sigma2 / double(m_pageParams.size());
+    sigma2 = sigma2 / double(params.size());
     m_sigma = sqrt(sigma2);
 #if DEBUG
     std::cout << "sigma2 = " << sigma2 << std::endl;

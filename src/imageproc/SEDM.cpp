@@ -37,6 +37,35 @@ namespace imageproc
 // It exists to make sure INF_DIST + 1 doesn't overflow.
 uint32_t const SEDM::INF_DIST = ~uint32_t(0) - 1;
 
+namespace
+{
+
+inline void propagateDistance(uint32_t const from, uint32_t& to, uint32_t& b)
+{
+    uint32_t const sqd = from + b;
+    bool const closer = to > sqd;
+    to = closer ? sqd : to;
+    b = closer ? b + 2 : 1;
+}
+
+// The blocks have a constant size, so that the compiler can use vector instructions.
+void propagateDistances(
+    uint32_t const* __restrict from, uint32_t* __restrict to, uint32_t* __restrict b, int const width)
+{
+    int const block = 8;
+    int x = 0;
+    for (; x + block <= width; x += block) {
+        for (int i = 0; i < block; ++i) {
+            propagateDistance(from[x + i], to[x + i], b[x + i]);
+        }
+    }
+    for (; x < width; ++x) {
+        propagateDistance(from[x], to[x], b[x]);
+    }
+}
+
+} // anonymous namespace
+
 SEDM::SEDM()
     :   m_pData(0),
         m_size(),
@@ -237,32 +266,18 @@ SEDM::processColumns()
     int const width = m_size.width() + 2;
     int const height = m_size.height() + 2;
 
-    uint32_t* p_sqd = &m_data[0];
-    for (int x = 0; x < width; ++x, ++p_sqd) {
-        // (d + 1)^2 = d^2 + 2d + 1
-        uint32_t b = 1; // 2d + 1 in the above formula.
-        for (int todo = height - 1; todo > 0; --todo) {
-            uint32_t const sqd = *p_sqd + b;
-            p_sqd += width;
-            if (*p_sqd > sqd) {
-                *p_sqd = sqd;
-                b += 2;
-            } else {
-                b = 1;
-            }
-        }
+    // Lines are together in memory and columns are not, so all columns go down and up at the same time.
+    std::vector<uint32_t> b(width, 1); // This is 2d + 1 in the formula (d + 1)^2 = d^2 + 2d + 1.
+    uint32_t* line = &m_data[0];
+    for (int todo = height - 1; todo > 0; --todo) {
+        propagateDistances(line, line + width, &b[0], width);
+        line += width;
+    }
 
-        b = 1;
-        for (int todo = height - 1; todo > 0; --todo) {
-            uint32_t const sqd = *p_sqd + b;
-            p_sqd -= width;
-            if (*p_sqd > sqd) {
-                *p_sqd = sqd;
-                b += 2;
-            } else {
-                b = 1;
-            }
-        }
+    std::fill(b.begin(), b.end(), 1);
+    for (int todo = height - 1; todo > 0; --todo) {
+        propagateDistances(line, line - width, &b[0], width);
+        line -= width;
     }
 }
 

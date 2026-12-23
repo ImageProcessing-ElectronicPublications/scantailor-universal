@@ -271,73 +271,8 @@ void PolynomialSurface::prepareDataForLeastSquares(
     GrayImage const& image, MatT<double>& AtA, VecT<double>& Atb,
     int const h_degree, int const v_degree)
 {
-    double* const AtA_data = AtA.data();
-    double* const Atb_data = Atb.data();
-
-    int const width = image.width();
-    int const height = image.height();
-    int const num_terms = Atb.size();
-
-    uint8_t const* line = image.data();
-    int const stride = image.stride();
-
-    // Pretend that both x and y positions of pixels
-    // lie in range of [0, 1].
-    double const xscale = calcScale(width);
-    double const yscale = calcScale(height);
-
-    // To force data samples into [0, 1] range.
-    double const data_scale = 1.0 / 255.0;
-
-    // 1, y, y^2, y^3, ...
-    VecT<double> y_powers(v_degree + 1); // Initialized to 0.
-
-    // Same as y_powers, except y_powers correspond to a given y,
-    // while x_powers are computed for all possible x values.
-    MatT<double> x_powers(h_degree + 1, width); // Initialized to 0.
-    for (int x = 0; x < width; ++x) {
-        double const x_adjusted = xscale * x;
-        double x_power = 1.0;
-        for (int i = 0; i <= h_degree; ++i) {
-            x_powers(i, x) = x_power;
-            x_power *= x_adjusted;
-        }
-    }
-
-    VecT<double> full_powers(num_terms);
-
-    for (int y = 0; y < height; ++y, line += stride) {
-        double const y_adjusted = yscale * y;
-
-        double y_power = 1.0;
-        for (int i = 0; i <= v_degree; ++i) {
-            y_powers[i] = y_power;
-            y_power *= y_adjusted;
-        }
-
-        for (int x = 0; x < width; ++x) {
-            double const data_point = data_scale * line[x];
-
-            int pos = 0;
-            for (int i = 0; i <= v_degree; ++i) {
-                for (int j = 0; j <= h_degree; ++j, ++pos) {
-                    full_powers[pos] = y_powers[i] * x_powers(j, x);
-                }
-            }
-
-            double* p_AtA = AtA_data;
-            for (int i = 0; i < num_terms; ++i) {
-                double const i_val = full_powers[i];
-                Atb_data[i] += i_val * data_point;
-
-                for (int j = 0; j < num_terms; ++j) {
-                    double const j_val = full_powers[j];
-                    *p_AtA += i_val * j_val;
-                    ++p_AtA;
-                }
-            }
-        }
-    }
+    BinaryImage const all_pixels(image.size(), BLACK);
+    prepareDataForLeastSquares(image, all_pixels, AtA, Atb, h_degree, v_degree);
 }
 
 void PolynomialSurface::prepareDataForLeastSquares(
@@ -345,12 +280,8 @@ void PolynomialSurface::prepareDataForLeastSquares(
     MatT<double>& AtA, VecT<double>& Atb,
     int const h_degree, int const v_degree)
 {
-    double* const AtA_data = AtA.data();
-    double* const Atb_data = Atb.data();
-
     int const width = image.width();
     int const height = image.height();
-    int const num_terms = Atb.size();
 
     uint8_t const* image_line = image.data();
     int const image_stride = image.stride();
@@ -366,62 +297,71 @@ void PolynomialSurface::prepareDataForLeastSquares(
     // To force data samples into [0, 1] range.
     double const data_scale = 1.0 / 255.0;
 
-    // 1, y, y^2, y^3, ...
-    VecT<double> y_powers(v_degree + 1); // Initialized to 0.
+    // A product of two terms is x^a * y^b, so the sums need only the powers up to the double degree.
+    int const num_x_powers = 2 * h_degree + 1;
+    int const num_y_powers = 2 * v_degree + 1;
 
-    // Same as y_powers, except y_powers correspond to a given y,
-    // while x_powers are computed for all possible x values.
-    MatT<double> x_powers(h_degree + 1, width); // Initialized to 0.
+    std::vector<double> x_powers(static_cast<size_t>(num_x_powers) * width);
     for (int x = 0; x < width; ++x) {
         double const x_adjusted = xscale * x;
         double x_power = 1.0;
-        for (int i = 0; i <= h_degree; ++i) {
-            x_powers(i, x) = x_power;
+        for (int i = 0; i < num_x_powers; ++i) {
+            x_powers[static_cast<size_t>(x) * num_x_powers + i] = x_power;
             x_power *= x_adjusted;
         }
     }
 
-    VecT<double> full_powers(num_terms);
+    std::vector<double> sums(static_cast<size_t>(num_x_powers) * num_y_powers, 0.0);
+    std::vector<double> data_sums(static_cast<size_t>(h_degree + 1) * (v_degree + 1), 0.0);
+    std::vector<double> row_sums(num_x_powers);
+    std::vector<double> row_data_sums(h_degree + 1);
 
     uint32_t const msb = uint32_t(1) << 31;
-    for (int y = 0; y < height; ++y) {
-        double const y_adjusted = yscale * y;
-
-        double y_power = 1.0;
-        for (int i = 0; i <= v_degree; ++i) {
-            y_powers[i] = y_power;
-            y_power *= y_adjusted;
-        }
+    for (int y = 0; y < height; ++y, image_line += image_stride, mask_line += mask_stride) {
+        std::fill(row_sums.begin(), row_sums.end(), 0.0);
+        std::fill(row_data_sums.begin(), row_data_sums.end(), 0.0);
 
         for (int x = 0; x < width; ++x) {
             if (!(mask_line[x >> 5] & (msb >> (x & 31)))) {
                 continue;
             }
-
             double const data_point = data_scale * image_line[x];
-
-            int pos = 0;
-            for (int i = 0; i <= v_degree; ++i) {
-                for (int j = 0; j <= h_degree; ++j, ++pos) {
-                    full_powers[pos] = y_powers[i] * x_powers(j, x);
-                }
+            double const* const powers = &x_powers[static_cast<size_t>(x) * num_x_powers];
+            for (int i = 0; i < num_x_powers; ++i) {
+                row_sums[i] += powers[i];
             }
-
-            double* p_AtA = AtA_data;
-            for (int i = 0; i < num_terms; ++i) {
-                double const i_val = full_powers[i];
-                Atb_data[i] += i_val * data_point;
-
-                for (int j = 0; j < num_terms; ++j) {
-                    double const j_val = full_powers[j];
-                    *p_AtA += i_val * j_val;
-                    ++p_AtA;
-                }
+            for (int i = 0; i <= h_degree; ++i) {
+                row_data_sums[i] += powers[i] * data_point;
             }
         }
 
-        image_line += image_stride;
-        mask_line += mask_stride;
+        double const y_adjusted = yscale * y;
+        double y_power = 1.0;
+        for (int i = 0; i < num_y_powers; ++i) {
+            for (int j = 0; j < num_x_powers; ++j) {
+                sums[static_cast<size_t>(i) * num_x_powers + j] += y_power * row_sums[j];
+            }
+            if (i <= v_degree) {
+                for (int j = 0; j <= h_degree; ++j) {
+                    data_sums[static_cast<size_t>(i) * (h_degree + 1) + j] += y_power * row_data_sums[j];
+                }
+            }
+            y_power *= y_adjusted;
+        }
+    }
+
+    double* p_AtA = AtA.data();
+    double* p_Atb = Atb.data();
+    int const num_terms = Atb.size();
+    for (int i = 0; i < num_terms; ++i) {
+        int const i_y = i / (h_degree + 1);
+        int const i_x = i % (h_degree + 1);
+        p_Atb[i] += data_sums[i];
+        for (int j = 0; j < num_terms; ++j, ++p_AtA) {
+            int const j_y = j / (h_degree + 1);
+            int const j_x = j % (h_degree + 1);
+            *p_AtA += sums[static_cast<size_t>(i_y + j_y) * num_x_powers + i_x + j_x];
+        }
     }
 }
 

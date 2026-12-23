@@ -62,6 +62,21 @@ public:
         return m_grayImage;
     }
 
+    uint64_t loadedBytes()
+    {
+        std::lock_guard<std::recursive_mutex> const lock(m_mutex);
+        if (m_loadImage || m_origImage.isNull()) {
+            return 0;
+        }
+        uint64_t const orig_bytes = static_cast<uint64_t>(m_origImage.bytesPerLine()) * m_origImage.height();
+        if (m_origImage.format() == QImage::Format_Indexed8 && m_origImage.colorCount() == 256 && m_origImage.isGrayscale()) {
+            // The gray image shares the memory of such an original.
+            return orig_bytes;
+        }
+        // A stage can make the gray image later, so its memory counts now.
+        return orig_bytes + static_cast<uint64_t>(m_origImage.width()) * m_origImage.height();
+    }
+
     BinaryThreshold bwThreshold()
     {
         std::lock_guard<std::recursive_mutex> const lock(m_mutex);
@@ -123,6 +138,12 @@ GrayImage const&
 FilterData::grayImage() const
 {
     return m_ptrImages->grayImage();
+}
+
+uint64_t
+FilterData::loadedBytes() const
+{
+    return m_ptrImages->loadedBytes();
 }
 
 BinaryThreshold

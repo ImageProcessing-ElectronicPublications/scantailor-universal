@@ -372,6 +372,9 @@ MainWindow::MainWindow()
 
 MainWindow::~MainWindow()
 {
+    // The scene moves the scroll bars at its end, and the slot for them then reads a thumbnail that does not exist.
+    thumbView->setScene(nullptr);
+
     destroyAutoSaveTimer();
 
     QSettings settings;

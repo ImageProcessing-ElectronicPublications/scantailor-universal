@@ -29,6 +29,8 @@
 class ThumbnailPixmapCache;
 class PageInfo;
 class ProjectPages;
+class LoadedImageCache;
+class FilterData;
 class QImage;
 
 namespace fix_orientation
@@ -55,6 +57,12 @@ public:
         m_loadLaterAllowed = true;
     }
 
+    // The stages of a console batch share the images, and the cache must live longer than the task.
+    void setImageCache(LoadedImageCache* const cache)
+    {
+        m_pImageCache = cache;
+    }
+
     // The console batch reads this flag, because it does not show the error result.
     bool loadFailed() const
     {
@@ -64,6 +72,8 @@ private:
     class ErrorResult;
 
     class LoadError {};
+
+    FilterData loadData();
 
     QImage loadImage();
 
@@ -80,6 +90,7 @@ private:
     IntrusivePtr<fix_orientation::Task> const m_ptrNextTask;
     bool m_loadFailed;
     bool m_loadLaterAllowed;
+    LoadedImageCache* m_pImageCache;
 };
 
 #endif

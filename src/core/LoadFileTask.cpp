@@ -31,6 +31,7 @@
 #include "Dpm.h"
 #include "FilterData.h"
 #include "ImageLoader.h"
+#include "LoadedImageCache.h"
 #include "ImageMetadataLoader.h"
 #ifdef ENABLE_MUPDF
 #include "PdfReader.h"
@@ -73,7 +74,8 @@ LoadFileTask::LoadFileTask(
         m_ptrPages(pages),
         m_ptrNextTask(next_task),
         m_loadFailed(false),
-        m_loadLaterAllowed(false)
+        m_loadLaterAllowed(false),
+        m_pImageCache(nullptr)
 {
     assert(m_ptrNextTask);
 }
@@ -86,22 +88,35 @@ FilterResultPtr
 LoadFileTask::operator()()
 {
     try {
-        QString const file_path(m_imageId.filePath());
-        if (canLoadLater()) {
-            FilterData const data(
-                file_path, m_imageMetadata.size(), Dpm(m_imageMetadata.dpi()), [this]() { return loadImage(); }
-            );
-            throwIfCancelled();
-            return m_ptrNextTask->process(*this, data);
+        FilterData const data(loadData());
+        throwIfCancelled();
+        FilterResultPtr const result(m_ptrNextTask->process(*this, data));
+        if (m_pImageCache) {
+            m_pImageCache->insert(m_imageId, data);
         }
-        QImage const image(loadImage());
-        return m_ptrNextTask->process(*this, FilterData(file_path, image));
+        return result;
     } catch (LoadError const&) {
         m_loadFailed = true;
         return FilterResultPtr(new ErrorResult(m_imageId.filePath()));
     } catch (CancelledException const&) {
         return FilterResultPtr();
     }
+}
+
+FilterData
+LoadFileTask::loadData()
+{
+    QString const file_path(m_imageId.filePath());
+    FilterData data(file_path, QImage());
+    if (m_pImageCache && m_pImageCache->find(m_imageId, data)) {
+        return data;
+    }
+    if (canLoadLater()) {
+        return FilterData(
+                   file_path, m_imageMetadata.size(), Dpm(m_imageMetadata.dpi()), [this]() { return loadImage(); }
+               );
+    }
+    return FilterData(file_path, loadImage());
 }
 
 QImage

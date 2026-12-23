@@ -135,6 +135,7 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "render-preview";
     opts << "render-preview-size";
     opts << "dump-masks";
+    opts << "dump-content-mask-only";
     opts << "save-project";
     opts << "output-dir";
     opts << "tiff-compression";
@@ -559,6 +560,7 @@ CommandLine::printHelp()
     std::cout << "\t--dump-masks=<directory>\t\t-- after the last filter, write the 150 DPI analysis masks of filter 4 for each page of the run:" << std::endl;
     std::cout << "\t\t\t\t\t\t   <page>_content.png (the ink), <page>_text.png and <page>_garbage.png (white = set)," << std::endl;
     std::cout << "\t\t\t\t\t\t   and <page>.json with the transforms between the scan, the page and the masks" << std::endl;
+    std::cout << "\t\t--dump-content-mask-only\t-- do not make the text and garbage masks; this is faster" << std::endl;
     std::cout << "\t--output-dir=<dir>\t\t\t-- the same as the output_directory argument; made if missing" << std::endl;
     std::cout << "\t--save-project[=<project_name>]\t\t-- without a name: write back to the input project" << std::endl;
     std::cout << "\t--tiff-compression=<lzw|deflate|packbits|jpeg|none|default>" << std::endl;

@@ -39,6 +39,7 @@
 
 #include "Utils.h"
 #include "FreeMemory.h"
+#include "LoadedImageCache.h"
 #include "WorkerThreadPool.h"
 #include "ProjectPages.h"
 #include "PageSelectionAccessor.h"
@@ -638,6 +639,29 @@ largestPixelCount(CommandLine const& cli, PageInfo const& page, output::Settings
     return static_cast<uint64_t>(scan_pixels * std::max(1.0, x_scale * y_scale));
 }
 
+static uint64_t
+memoryPerPage(CommandLine const& cli, ProjectPages const& pages, output::Settings& output_settings)
+{
+    uint64_t memory_per_page = MIN_MEMORY_PER_PAGE;
+    for (PageInfo const& page : pages.toPageSequence(PAGE_VIEW)) {
+        memory_per_page = std::max(memory_per_page, largestPixelCount(cli, page, output_settings) * MEMORY_PER_PIXEL);
+    }
+    return memory_per_page;
+}
+
+// The pages in work have priority, and half of the other free memory stays for other programs.
+static uint64_t
+imageCacheBytes(CommandLine const& cli, ProjectPages const& pages, output::Settings& output_settings, int const threads)
+{
+    if (sizeof(void*) <= 4) {
+        return 0;
+    }
+    uint64_t const max_bytes = uint64_t(2) << 30;
+    uint64_t const free_bytes = freeMemoryBytes();
+    uint64_t const work_bytes = threads * memoryPerPage(cli, pages, output_settings);
+    return free_bytes > work_bytes ? std::min(max_bytes, (free_bytes - work_bytes) / 2) : 0;
+}
+
 static int
 autoThreadCount(CommandLine const& cli, ProjectPages const& pages, output::Settings& output_settings, int const max_threads)
 {
@@ -645,11 +669,7 @@ autoThreadCount(CommandLine const& cli, ProjectPages const& pages, output::Setti
         // The address space of a 32-bit process is smaller than the free memory.
         return 1;
     }
-    uint64_t memory_per_page = MIN_MEMORY_PER_PAGE;
-    for (PageInfo const& page : pages.toPageSequence(PAGE_VIEW)) {
-        memory_per_page = std::max(memory_per_page, largestPixelCount(cli, page, output_settings) * MEMORY_PER_PIXEL);
-    }
-    uint64_t const pages_in_memory = freeMemoryBytes() / memory_per_page;
+    uint64_t const pages_in_memory = freeMemoryBytes() / memoryPerPage(cli, pages, output_settings);
     return static_cast<int>(std::max<uint64_t>(1, std::min<uint64_t>(pages_in_memory, max_threads)));
 }
 
@@ -768,6 +788,9 @@ ConsoleBatch::process()
     int const threads = threadCount(
         cli, *m_ptrPages, m_outFileNameGen, *m_ptrStages->outputFilter()->getSettings()
     );
+    LoadedImageCache image_cache(
+        imageCacheBytes(cli, *m_ptrPages, *m_ptrStages->outputFilter()->getSettings(), threads)
+    );
     std::string load_error;
 
     // run filters
@@ -792,11 +815,13 @@ ConsoleBatch::process()
         // The JSON index is the position in the project pages of this stage, and a split in this run can change it.
         std::vector<PageInfo> pages;
         std::vector<int> project_indexes;
+        std::map<ImageId, int> pages_left;
         int project_index = 0;
         for (PageInfo const& page : page_sequence) {
             if (selection.count(page.id()) != 0) {
                 pages.push_back(page);
                 project_indexes.push_back(project_index);
+                ++pages_left[page.imageId()];
             }
             ++project_index;
         }
@@ -836,6 +861,7 @@ ConsoleBatch::process()
                     std::cout << "\tProcessing: " << page.imageId().filePath().toLocal8Bit().constData() << "\n";
                 }
                 bgTask = createCompositeTask(page, j, &output_task);
+                bgTask->setImageCache(&image_cache);
             }
             FilterResultPtr result;
             imageproc::OrientationResult rotation_result;
@@ -849,6 +875,7 @@ ConsoleBatch::process()
                     {
                         std::lock_guard<std::mutex> const lock(mutex);
                         again_task = createCompositeTask(page, j);
+                        again_task->setImageCache(&image_cache);
                     }
                     result = (*again_task)();
                     output_reused = false;
@@ -865,6 +892,10 @@ ConsoleBatch::process()
             }
 
             std::lock_guard<std::mutex> const lock(mutex);
+            // After the last filter, only the other page of the same scan can use the image again.
+            if (--pages_left[page.imageId()] == 0 && j == endFilterIdx) {
+                image_cache.remove(page.imageId());
+            }
             if (auto_rotation && !bgTask->loadFailed()) {
                 m_outputRotationResults[page.id()] = rotation_result;
             }
@@ -1075,7 +1106,10 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
                 throw std::runtime_error("the page area is empty");
             }
             select_content::ContentBoxFinder::Masks finder_masks;
-            select_content::ContentBoxFinder::findContentBox(status, data, params->pageRect(), 0, &finder_masks);
+            // The search for the content box takes most of the time, and only the text and garbage masks need it.
+            if (!cli.hasDumpContentMaskOnly()) {
+                select_content::ContentBoxFinder::findContentBox(status, data, params->pageRect(), 0, &finder_masks);
+            }
 
             ImageTransformation xform150(xform);
             xform150.preScaleToDpi(Dpi(150, 150));

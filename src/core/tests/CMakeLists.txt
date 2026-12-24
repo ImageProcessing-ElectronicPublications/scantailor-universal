@@ -6,7 +6,9 @@ SET(
         TestSmartFilenameOrdering.cpp
         TestUtils.cpp
         TestMatrixCalc.cpp
+        TestOutsideContentFinder.cpp
         ../ContentSpanFinder.cpp ../ContentSpanFinder.h
+        ../OutsideContentFinder.cpp ../OutsideContentFinder.h
         ../SmartFilenameOrdering.cpp ../SmartFilenameOrdering.h
 )
 

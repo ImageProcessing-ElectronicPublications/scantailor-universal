@@ -21,7 +21,9 @@
 #ifndef CONTENTMASK_H_
 #define CONTENTMASK_H_
 
+#include "OutsideContentFinder.h"
 #include "imageproc/BinaryImage.h"
+#include <QPolygonF>
 #include <QRect>
 #include <QRectF>
 #include <QPointF>
@@ -59,6 +61,11 @@ public:
     bool snapContentRect(QRectF& content_rect, QPointF const& pos, SnapMode mode,
                          QRectF const& bounds, double min_size = 10.0) const;
 
+    // The box uses page coordinates, and the blocks of the result use mask coordinates.
+    OutsideContent findOutsideContent(QRectF const& content_rect) const;
+
+    QRectF toPageRect(QRect const& mask_rect) const;
+
     imageproc::BinaryImage const& image() const
     {
         return m_image;
@@ -80,6 +87,7 @@ public:
     }
 private:
     imageproc::BinaryImage m_image;
+    QPolygonF m_paper;
     QTransform m_originalToContentXform;
     QTransform m_contentToOriginalXform;
     QTransform m_virtualToContentXform;

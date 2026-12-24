@@ -84,6 +84,8 @@ public:
     static void printJsonLine(QJsonObject const& obj);
     int renderPreviews(QString const& directory, int max_size);
     int dumpMasks(QString const& directory, bool& write_failed);
+    // Returns the number of pages that the search could not read.
+    int listOutsideContent();
 private:
     bool batch;
     bool debug;

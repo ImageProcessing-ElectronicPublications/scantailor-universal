@@ -39,6 +39,7 @@ Params::Params(
         m_deps(deps),
         m_mode(mode),
         m_deviation(0.0),
+        m_outsideInk(-1),
         m_Dpi(dpi)
 {
     m_contentDetect = CommandLine::get().isContentDetectionEnabled();
@@ -61,6 +62,7 @@ Params::Params(
         m_pageDetect(pageDetect),
         m_fineTuneCorners(fineTuning),
         m_deviation(0.0),
+        m_outsideInk(-1),
         m_Dpi(dpi)
 {
 }
@@ -71,6 +73,7 @@ Params::Params(Dependencies const& deps, const Dpi& dpi)
         m_deps(deps),
         m_mode(MODE_AUTO),
         m_deviation(0.0),
+        m_outsideInk(-1),
         m_Dpi(dpi)
 {
     m_contentDetect = CommandLine::get().isContentDetectionEnabled();
@@ -106,12 +109,20 @@ Params::Params(QDomElement const& filter_el)
         m_pageDetect(filter_el.attribute("page-detect") == "true" ? true : false),
         m_fineTuneCorners(filter_el.attribute("fine-tune-corners") == "true" ? true : false),
         m_deviation(filter_el.attribute("deviation").toDouble()),
+        m_outsideInk(-1),
         m_Dpi(
             XmlUnmarshaller::dpi(
                 filter_el.namedItem("original_dpi").toElement()
             )
         )
 {
+    // A different program can change the content box and leave the old count.
+    QDomElement const ink_el(filter_el.namedItem("outside-ink").toElement());
+    if (!ink_el.isNull() && XmlUnmarshaller::rectF(ink_el.namedItem("content-rect").toElement()) == m_contentRect) {
+        m_outsideInk = ink_el.attribute("pixels", "-1").toInt();
+        m_outsideInkDpi = XmlUnmarshaller::dpi(ink_el.namedItem("dpi").toElement());
+    }
+
     // ! m_contentDetect means content detection is disabled and should be the same as pageRect
     // turn off pagedetection if page detection was enabled and set content detection to manual
     if (m_pageDetect && !m_contentDetect && CommandLine::get().isForcePageDetectionDisabled()) {
@@ -137,6 +148,13 @@ Params::toXml(QDomDocument& doc, QString const& name) const
     el.setAttribute("page-detect", m_pageDetect ? "true" : "false");
     el.setAttribute("fine-tune-corners", m_fineTuneCorners ? "true" : "false");
     el.setAttribute("deviation", m_deviation);
+    if (m_outsideInk >= 0) {
+        QDomElement ink_el(doc.createElement("outside-ink"));
+        ink_el.setAttribute("pixels", m_outsideInk);
+        ink_el.appendChild(marshaller.dpi(m_outsideInkDpi, "dpi"));
+        ink_el.appendChild(marshaller.rectF(m_contentRect, "content-rect"));
+        el.appendChild(ink_el);
+    }
     el.appendChild(marshaller.rectF(m_contentRect, "content-rect"));
     el.appendChild(marshaller.rectF(m_pageRect, "page-rect"));
     el.appendChild(marshaller.sizeF(m_contentSizeMM, "content-size-mm"));

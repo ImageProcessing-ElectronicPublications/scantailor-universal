@@ -264,6 +264,7 @@ OptionsWidget::commitCurrentParams()
     );
     params.setPageRect(m_uiData.pageRect());
     params.setPageBorders(m_uiData.pageBorders());
+    params.setOutsideInk(m_uiData.outsideInk(), m_uiData.contentMaskDpi());
     params.computeDeviation(m_ptrSettings->avg());
     m_ptrSettings->setPageParams(m_pageId, params);
 }
@@ -376,6 +377,12 @@ QSizeF
 OptionsWidget::UiData::contentSizeMM() const
 {
     return m_sizeCalc.sizeMM(m_contentRect);
+}
+
+int
+OptionsWidget::UiData::outsideInk() const
+{
+    return m_contentMask.isNull() ? -1 : m_contentMask.findOutsideContent(m_contentRect).ink;
 }
 
 void

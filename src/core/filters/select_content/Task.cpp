@@ -225,6 +225,23 @@ Task::process(TaskStatus const& status, FilterData const& data)
 
     new_params.setContentSizeMM(ui_data.contentSizeMM());
 
+    // The CLI has no page order, and only the interactive view uses the mask for other work.
+    Dpi const scan_dpi(data.xform().origDpi());
+    bool const count_outside_ink = CommandLine::get().isGui()
+                                   && (regeneration_enforced || new_params.outsideInk() < 0 || new_params.outsideInkDpi() != scan_dpi);
+    bool const interactive = CommandLine::get().isGui() && !m_ptrNextTask && !m_batchProcessing;
+    ContentMask content_mask;
+    if (count_outside_ink || interactive) {
+        content_mask = ContentMask(data.grayImageBlackOnWhite(), data.xform(), status);
+        status.throwIfCancelled();
+    }
+    if (count_outside_ink) {
+        new_params.setOutsideInk(
+            content_mask.findOutsideContent(new_params.contentRect()).ink, scan_dpi
+        );
+    }
+    ui_data.setContentMask(content_mask, scan_dpi);
+
     new_params.computeDeviation(m_ptrSettings->avg());
     m_ptrSettings->setPageParams(m_pageId, new_params);
 
@@ -321,10 +338,6 @@ Task::process(TaskStatus const& status, FilterData const& data)
         // The CLI has no window, so it does not make the screen images.
         return FilterResultPtr();
     } else {
-        // Only the interactive view uses the mask, so batch runs do not make it.
-        ContentMask const content_mask = m_batchProcessing
-                                         ? ContentMask() : ContentMask(data.grayImageBlackOnWhite(), data.xform(), status);
-        status.throwIfCancelled();
         return FilterResultPtr(
                    new UiUpdater(
                        m_ptrFilter, m_pageId, m_ptrDbg, data.origImage(), content_mask,

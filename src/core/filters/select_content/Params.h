@@ -78,6 +78,22 @@ public:
         return m_mode;
     }
 
+    // The number of black pixels at 150 DPI outside the content box, or -1 before the program counted them.
+    int outsideInk() const
+    {
+        return m_outsideInk;
+    }
+    // The count is in pixels at 150 DPI, so a new DPI of the scan needs a new count.
+    Dpi const& outsideInkDpi() const
+    {
+        return m_outsideInkDpi;
+    }
+    void setOutsideInk(int const ink, Dpi const& dpi)
+    {
+        m_outsideInk = ink;
+        m_outsideInkDpi = dpi;
+    }
+
     double deviation() const
     {
         return m_deviation;
@@ -129,10 +145,16 @@ public:
     }
     void setContentRect(QRectF const& rect)
     {
+        if (rect != m_contentRect) {
+            m_outsideInk = -1;
+        }
         m_contentRect = rect;
     }
     void setPageRect(QRectF const& rect)
     {
+        if (rect != m_pageRect) {
+            m_outsideInk = -1;
+        }
         m_pageRect = rect;
     }
     void setContentSizeMM(QSizeF const& size)
@@ -141,6 +163,9 @@ public:
     }
     void setDependencies(Dependencies const& deps)
     {
+        if (!m_deps.matches(deps)) {
+            m_outsideInk = -1;
+        }
         m_deps = deps;
     }
     void setContentDetect(bool detect)
@@ -172,6 +197,8 @@ private:
     bool m_pageDetect;
     bool m_fineTuneCorners;
     double m_deviation;
+    int m_outsideInk;
+    Dpi m_outsideInkDpi;
     Dpi m_Dpi;
 };
 

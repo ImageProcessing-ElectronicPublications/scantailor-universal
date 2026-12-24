@@ -28,6 +28,7 @@
 #include "PageId.h"
 #include "PageSelectionAccessor.h"
 #include "Params.h"
+#include "ContentMask.h"
 #include <QSizeF>
 #include <QRectF>
 #include <memory>
@@ -61,6 +62,21 @@ public:
         QSizeF contentSizeMM() const;
 
         void setDependencies(Dependencies const& deps);
+
+        // The mask is necessary to count the ink outside a box that the user moves.
+        void setContentMask(ContentMask const& mask, Dpi const& scan_dpi)
+        {
+            m_contentMask = mask;
+            m_contentMaskDpi = scan_dpi;
+        }
+
+        Dpi const& contentMaskDpi() const
+        {
+            return m_contentMaskDpi;
+        }
+
+        // Returns -1 without a mask.
+        int outsideInk() const;
 
         Dependencies const& dependencies() const;
 
@@ -106,6 +122,8 @@ public:
         QRectF m_contentRect; // In virtual image coordinates.
         QRectF m_pageRect;
         PhysSizeCalc m_sizeCalc;
+        ContentMask m_contentMask;
+        Dpi m_contentMaskDpi;
         Dependencies m_deps;
         AutoManualMode m_mode;
         bool m_contentDetection;

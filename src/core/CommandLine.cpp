@@ -278,10 +278,9 @@ CommandLine::parseCli(QStringList const& argv)
                 }
             } else if (file.filePath() == "-") {
                 // file names from stdin
-                std::string fname;
-                while (! std::cin.eof()) {
-                    std::cin >> fname;
-                    addImage(fname.c_str());
+                std::string line;
+                while (std::getline(std::cin, line)) {
+                    addImagesFromLine(QString::fromStdString(line));
                 }
             } else if (file.isDir() && !output_dir_path.isEmpty() && comparablePath(argv[i]) == output_dir_path) {
                 // The files in the output directory are results of an earlier run, so they must not become input images.
@@ -331,6 +330,30 @@ CommandLine::addImage(QString const& path)
 {
     QFileInfo file(path);
     m_files.push_back(file);
+}
+
+void
+CommandLine::addImagesFromLine(QString const& line)
+{
+    QString const trimmed = line.trimmed();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+    // Windows ignores a space at the end of a name, so the name without spaces at its ends comes first.
+    for (QString const& name : { trimmed, line }) {
+        if (QFileInfo::exists(name)) {
+            addImage(name);
+            return;
+        }
+    }
+    // A path can have spaces, so a line is a list of names only when a part of it is a file.
+    QStringList const names = line.simplified().split(' ');
+    bool const is_list = std::any_of(
+        names.begin(), names.end(), [](QString const& name) { return QFileInfo(name).isFile(); }
+    );
+    for (QString const& name : is_list ? names : QStringList(trimmed)) {
+        addImage(name);
+    }
 }
 
 void
@@ -440,7 +463,7 @@ CommandLine::printHelp()
     std::cout << "\tstart ScanTailor's GUI interface and load project file" << std::endl;
     std::cout << "3)" << std::endl;
     std::cout << "\tbatch processing images from command line; no GUI" << std::endl;
-    std::cout << "\tfile names are collected from arguments, input directory or stdin (-)" << std::endl;
+    std::cout << "\tfile names are collected from arguments, input directory or stdin (-), one name on each line" << std::endl;
     std::cout << "4)" << std::endl;
     std::cout << "\tbatch processing project from command line; no GUI" << std::endl;
     std::cout << "\tif output_directory is specified as last argument, it overwrites the one in project file" << std::endl;

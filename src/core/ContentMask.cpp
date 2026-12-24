@@ -59,9 +59,8 @@ ContentMask::ContentMask(
         )
     );
     m_image = binarizeWolf(gray150, QSize(51, 51), 50);
-    PolygonRasterizer::fillExcept(
-        m_image, WHITE, xform150dpi.resultingPreCropArea(), Qt::WindingFill
-    );
+    m_paper = xform150dpi.resultingPreCropArea();
+    PolygonRasterizer::fillExcept(m_image, WHITE, m_paper, Qt::WindingFill);
     Despeckle::despeckleInPlace(m_image, Dpi(150, 150), Despeckle::NORMAL, status);
 }
 
@@ -106,6 +105,22 @@ ContentMask::findContentInArea(QRect const& area) const
     QRect found(left, top, right - left + 1, bottom - top + 1);
     found.adjust(-1, -1, 1, 1);
     return found;
+}
+
+OutsideContent
+ContentMask::findOutsideContent(QRectF const& content_rect) const
+{
+    return ::findOutsideContent(
+        m_image, m_paper,
+        // The rounding of a turned empty rectangle can give a box of 1 pixel.
+        content_rect.isEmpty() ? QRect() : m_virtualToContentXform.mapRect(content_rect).toAlignedRect()
+    );
+}
+
+QRectF
+ContentMask::toPageRect(QRect const& mask_rect) const
+{
+    return m_contentToVirtualXform.mapRect(QRectF(mask_rect));
 }
 
 bool

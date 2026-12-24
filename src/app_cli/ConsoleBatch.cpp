@@ -1231,6 +1231,157 @@ ConsoleBatch::dumpMasks(QString const& directory, bool& write_failed)
     return failures;
 }
 
+int
+ConsoleBatch::listOutsideContent()
+{
+    struct Row {
+        // The 0-based page number in the project, because file names can repeat.
+        int index;
+        QString image;
+        // The page in a file with more than one page, or 0 for other files.
+        int image_page;
+        QString side;
+        OutsideContent found;
+        std::vector<QRect> rects;
+    };
+
+    CommandLine const& cli = CommandLine::get();
+    IntrusivePtr<fix_orientation::CacheDrivenTask> const task(createCollectTask(*m_ptrStages));
+    select_content::Settings& sc_settings = *m_ptrStages->selectContentFilter()->getSettings();
+    NullTaskStatus const status;
+
+    int failures = 0;
+    int const threads = threadCount(cli, *m_ptrPages, m_outFileNameGen, *m_ptrStages->outputFilter()->getSettings());
+    std::mutex mutex;
+    std::map<PageId, Row> rows;
+    PageSequence const pages(m_ptrPages->toPageSequence(PAGE_VIEW));
+    std::map<PageId, int> indexes;
+    for (PageInfo const& page : pages) {
+        indexes.insert(std::make_pair(page.id(), static_cast<int>(indexes.size())));
+    }
+    auto const search_page = [&](PageInfo const& page, QImage& image) {
+        Row row;
+        row.index = indexes.at(page.id());
+        row.image = QFileInfo(page.imageId().filePath()).fileName();
+        row.image_page = page.imageId().isMultiPageFile() ? page.imageId().page() : 0;
+        row.side = page.id().subPageAsString();
+        QString error;
+        try {
+            PreviewCollector collector;
+            std::unique_ptr<select_content::Params> params;
+            {
+                // The cache tasks use data that all pages share.
+                std::lock_guard<std::mutex> const lock(mutex);
+                if (collectPage(*task, sc_settings, page, collector)) {
+                    params = sc_settings.getPageParams(page.id());
+                }
+            }
+            if (!params.get()) {
+                throw std::runtime_error("filters 1-4 are not complete for this page");
+            }
+
+            // The two pages of a split image use the same image, thus load it one time only.
+            if (image.isNull()) {
+                image = ImageLoader::load(page.imageId());
+            }
+            if (image.isNull()) {
+                throw std::runtime_error("cannot load the image");
+            }
+
+            FilterData data(FilterData(page.imageId().filePath(), image), collector.xform());
+            data.setBlackOnWhite(params->dependencies().isBlackOnWhite());
+            ContentMask const mask(data.grayImageBlackOnWhite(), collector.xform(), status);
+            if (mask.isNull()) {
+                throw std::runtime_error("the page area is empty");
+            }
+            row.found = mask.findOutsideContent(params->contentRect());
+            for (QRect const& block : row.found.blocks) {
+                row.rects.push_back(mask.toPageRect(block).toAlignedRect());
+            }
+        } catch (std::exception const& e) {
+            error = QString::fromLocal8Bit(e.what());
+        }
+
+        std::lock_guard<std::mutex> const lock(mutex);
+        if (error.isEmpty()) {
+            if (!row.rects.empty()) {
+                rows[page.id()] = row;
+            }
+            return;
+        }
+        ++failures;
+        ++m_warnings;
+        QString const message(QStringLiteral("No search for outside content in #%1 %2: %3").arg(row.index).arg(row.image, error));
+        std::cerr << "Warning: " << message.toLocal8Bit().constData() << std::endl;
+        if (cli.isJsonProgress()) {
+            QJsonObject ev;
+            ev["event"] = QStringLiteral("warning");
+            ev["warning"] = QStringLiteral("outside_content_failed");
+            ev["index"] = row.index;
+            ev["image"] = row.image;
+            if (row.image_page > 0) {
+                ev["image_page"] = row.image_page;
+            }
+            ev["side"] = row.side;
+            ev["message"] = message;
+            printJsonLine(ev);
+        }
+    };
+
+    runPagesByImage(*m_ptrPages, selectedPages(pages), threads, search_page);
+
+    // The page order decides between pages with the same amount of ink.
+    std::vector<Row const*> sorted;
+    for (PageInfo const& page : pages) {
+        std::map<PageId, Row>::const_iterator const it(rows.find(page.id()));
+        if (it != rows.end()) {
+            sorted.push_back(&it->second);
+        }
+    }
+    std::stable_sort(sorted.begin(), sorted.end(), [](Row const* lhs, Row const* rhs) {
+        return lhs->found.ink > rhs->found.ink;
+    });
+
+    // The mask has 150 DPI.
+    double const mm2_per_pixel = (25.4 / 150) * (25.4 / 150);
+    for (Row const* row : sorted) {
+        double const ink_mm2 = QString::number(row->found.ink * mm2_per_pixel, 'f', 2).toDouble();
+        if (cli.isJsonProgress()) {
+            QJsonArray blocks;
+            for (QRect const& r : row->rects) {
+                blocks << rectToJson(r);
+            }
+            QJsonObject ev;
+            ev["event"] = QStringLiteral("outside_content");
+            ev["index"] = row->index;
+            ev["image"] = row->image;
+            if (row->image_page > 0) {
+                ev["image_page"] = row->image_page;
+            }
+            ev["side"] = row->side;
+            ev["ink_mm2"] = ink_mm2;
+            ev["blocks"] = blocks;
+            printJsonLine(ev);
+        } else {
+            std::cout << "Outside content: #" << row->index << " " << row->image.toLocal8Bit().constData();
+            if (row->image_page > 0) {
+                std::cout << " page " << row->image_page;
+            }
+            if (row->side != QLatin1String("single")) {
+                std::cout << " (" << row->side.toLocal8Bit().constData() << ")";
+            }
+            std::cout << ", " << ink_mm2 << " mm2:";
+            for (QRect const& r : row->rects) {
+                std::cout << " " << r.x() << "," << r.y() << "," << r.width() << "," << r.height();
+            }
+            std::cout << "\n";
+        }
+    }
+    std::cout.flush();
+
+    return failures;
+}
+
 void
 ConsoleBatch::changeLayoutDirection(Qt::LayoutDirection const direction)
 {

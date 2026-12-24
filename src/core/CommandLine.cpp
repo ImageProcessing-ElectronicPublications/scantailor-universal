@@ -136,6 +136,7 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "render-preview-size";
     opts << "dump-masks";
     opts << "dump-content-mask-only";
+    opts << "list-outside-content";
     opts << "save-project";
     opts << "output-dir";
     opts << "tiff-compression";
@@ -563,6 +564,11 @@ CommandLine::printHelp()
     std::cout << "\t\t\t\t\t\t   <page>_content.png (the ink), <page>_text.png and <page>_garbage.png (white = set)," << std::endl;
     std::cout << "\t\t\t\t\t\t   and <page>.json with the transforms between the scan, the page and the masks" << std::endl;
     std::cout << "\t\t--dump-content-mask-only\t-- do not make the text and garbage masks; this is faster" << std::endl;
+    std::cout << "\t--list-outside-content\t\t\t-- after the last filter, list the pages of the run that have print outside the content box," << std::endl;
+    std::cout << "\t\t\t\t\t\t   for example a page number; the most print comes first, with a rectangle for each block" << std::endl;
+    std::cout << "\t\t\t\t\t\t   in page pixels (x,y,width,height); stains, stamps and notes are in the list too;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   print beside the text in the outer 8 mm of the paper is not in the list, because it looks like a shadow;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   ink that touches the paper edge or the split line is not in the list" << std::endl;
     std::cout << "\t--output-dir=<dir>\t\t\t-- the same as the output_directory argument; made if missing" << std::endl;
     std::cout << "\t--save-project[=<project_name>]\t\t-- without a name: write back to the input project" << std::endl;
     std::cout << "\t--tiff-compression=<lzw|deflate|packbits|jpeg|none|default>" << std::endl;

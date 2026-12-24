@@ -103,6 +103,7 @@ SET(
         EstimateBackground.cpp EstimateBackground.h
         Despeckle.cpp Despeckle.h
         ContentMask.cpp ContentMask.h
+        OutsideContentFinder.cpp OutsideContentFinder.h
         BlackOnWhiteEstimator.cpp BlackOnWhiteEstimator.h
         ThreadPriority.cpp ThreadPriority.h
         FileNameDisambiguator.cpp FileNameDisambiguator.h

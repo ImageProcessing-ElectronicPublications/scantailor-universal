@@ -325,6 +325,17 @@ int main(int argc, char** argv)
         }
     }
 
+    int outside_content_failures = 0;
+    QString outside_content_error;
+    if (cli.hasListOutsideContent()) {
+        try {
+            outside_content_failures = cbatch->listOutsideContent();
+        } catch (std::exception const& e) {
+            std::cerr << e.what() << std::endl;
+            outside_content_error = QString::fromLocal8Bit(e.what());
+        }
+    }
+
     // After a load error, the later filters did not run, so the CLI keeps the input project as it was.
     bool const keep_input_project = !load_error.isEmpty() && cli.hasOutputProject() && !cli.projectFile().isEmpty()
                                     && comparableFilePath(cli.outputProjectFile()) == comparableFilePath(cli.projectFile());
@@ -345,6 +356,9 @@ int main(int argc, char** argv)
     if (run_error.isEmpty()) {
         run_error = mask_error;
     }
+    if (run_error.isEmpty()) {
+        run_error = outside_content_error;
+    }
 
     if (json) {
         // The status is "error" only when the exit code is not zero, and a warning does not change the exit code.
@@ -363,6 +377,9 @@ int main(int argc, char** argv)
         }
         if (cli.hasDumpMasks()) {
             ev["mask_failures"] = mask_failures;
+        }
+        if (cli.hasListOutsideContent()) {
+            ev["outside_content_failures"] = outside_content_failures;
         }
         if (!run_error.isEmpty()) {
             ev["error"] = run_error;

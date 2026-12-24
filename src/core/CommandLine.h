@@ -213,6 +213,10 @@ public:
     {
         return contains("dump-content-mask-only");
     }
+    bool hasListOutsideContent() const
+    {
+        return contains("list-outside-content");
+    }
     bool hasRenderPreviewSize() const
     {
         return contains("render-preview-size");

@@ -16,7 +16,9 @@
 */
 
 #include "ContentBoxFinder.h"
+#include "ContentMask.h"
 #include "imageproc/BinaryImage.h"
+#include "imageproc/GrayImage.h"
 #include "Dpi.h"
 #include "FilterData.h"
 #include "ImageTransformation.h"
@@ -205,6 +207,24 @@ BOOST_AUTO_TEST_CASE(masks_separate_text_from_shadow)
     BOOST_CHECK_EQUAL(masks.text.countBlackPixels(shadow150), 0);
     BOOST_CHECK_GT(masks.garbage.countBlackPixels(shadow150), shadow150.width() * shadow150.height() / 2);
     BOOST_CHECK_EQUAL(masks.garbage.countBlackPixels(text150), 0);
+}
+
+BOOST_AUTO_TEST_CASE(outside_content_without_a_content_box)
+{
+    QImage image(2400, 3600, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    painter.fillRect(QRect(1200, 3300, 26, 44), Qt::black);
+    painter.end();
+
+    // At these angles, the rounding of a turned empty rectangle can give a box of 1 pixel.
+    for (double angle = 0.0; angle < 2.0; angle += 0.1) {
+        ImageTransformation xform(QRectF(image.rect()), Dpi(400, 400));
+        xform.setPostRotation(angle);
+        ContentMask const mask(imageproc::GrayImage(image), xform, NoCancelStatus());
+        BOOST_CHECK_EQUAL(mask.findOutsideContent(QRectF()).blocks.size(), 1u);
+        BOOST_CHECK_EQUAL(mask.findOutsideContent(QRectF(300, 300, 1800, 2700)).blocks.size(), 1u);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END();

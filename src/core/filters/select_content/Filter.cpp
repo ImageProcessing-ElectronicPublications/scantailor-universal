@@ -27,6 +27,7 @@
 #include "ProjectWriter.h"
 #include "CacheDrivenTask.h"
 #include "OrderBySizeProvider.h"
+#include "OrderByOutsideContentProvider.h"
 #include <QString>
 #include <QObject>
 #include <QDomDocument>
@@ -65,6 +66,9 @@ Filter::Filter(
                                  tr("Orders the pages by the logical width of detected content zone")));
     m_pageOrderOptions.push_back(PageOrderOption(tr("Order by increasing logical height"), order_by_logical_height,
                                  tr("Orders the pages by the logical height of detected content zone")));
+    m_pageOrderOptions.push_back(PageOrderOption(tr("Order by decreasing content outside the box"),
+                                 ProviderPtr(new OrderByOutsideContentProvider(m_ptrSettings)),
+                                 tr("Shows first the pages where a page number, a title or other print can be lost")));
 }
 
 Filter::~Filter()

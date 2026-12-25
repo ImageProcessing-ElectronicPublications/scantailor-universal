@@ -17,6 +17,7 @@ SET(
         Thumbnail.cpp Thumbnail.h
         PhysSizeCalc.cpp PhysSizeCalc.h
         OrderBySizeProvider.cpp OrderBySizeProvider.h
+        OrderByOutsideContentProvider.cpp OrderByOutsideContentProvider.h
 )
 SOURCE_GROUP("Sources" FILES ${sources})
 FILE(GLOB ui_files "ui/*.ui")

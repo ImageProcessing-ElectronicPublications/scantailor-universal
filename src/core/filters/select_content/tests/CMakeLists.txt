@@ -4,6 +4,7 @@ SET(
         sources
         main.cpp
         TestContentBoxFinder.cpp
+        TestOutsideContentOrder.cpp
         TestStatistics.cpp
 )
 SOURCE_GROUP("Sources" FILES ${sources})

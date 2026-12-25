@@ -26,10 +26,13 @@
 #include "TaskStatus.h"
 #include <QImage>
 #include <QPainter>
+#include <QPen>
+#include <QPolygonF>
 #include <QRectF>
 #include <QString>
 #include <QTransform>
 #include <cmath>
+#include <random>
 #include <boost/test/unit_test.hpp>
 
 namespace select_content
@@ -225,6 +228,240 @@ BOOST_AUTO_TEST_CASE(outside_content_without_a_content_box)
         BOOST_CHECK_EQUAL(mask.findOutsideContent(QRectF()).blocks.size(), 1u);
         BOOST_CHECK_EQUAL(mask.findOutsideContent(QRectF(300, 300, 1800, 2700)).blocks.size(), 1u);
     }
+}
+
+BOOST_AUTO_TEST_CASE(page_number_near_the_bottom_edge_is_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(300, 300, 1200, 1993);
+    // The page number ends 1 mm above the edge of the scan.
+    QRect const page_number(300, 2364, 62, 25);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        drawTextBlock(painter, page_number);
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()), text.united(page_number)
+    );
+}
+
+BOOST_AUTO_TEST_CASE(page_number_near_the_bottom_edge_of_rotated_image)
+{
+    QImage image(makeImage(QSize(2400, 1800), 300, 300));
+    OrthogonalRotation rotation;
+    rotation.nextClockwiseDirection();
+    ImageTransformation xform(QRectF(image.rect()), Dpi(300, 300));
+    xform.setPreRotation(rotation);
+    // The blocks are in the coordinates of the rotated image, which is 1800x2400.
+    QRect const text(300, 300, 1200, 1993);
+    QRect const page_number(300, 2364, 62, 25);
+    {
+        QTransform const to_image(xform.transform().inverted());
+        QPainter painter(&image);
+        drawTextBlock(painter, text, to_image);
+        drawTextBlock(painter, page_number, to_image);
+    }
+
+    FilterData const data(FilterData(QString(), image), xform);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, xform.resultingRect()), text.united(page_number)
+    );
+}
+
+BOOST_AUTO_TEST_CASE(next_page_behind_split_line_is_not_content)
+{
+    QImage image(makeImage(QSize(3600, 2400), 300, 300));
+    QRect const text(300, 300, 1200, 1993);
+    QRect const next_page(1830, 300, 1200, 1993);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        drawTextBlock(painter, next_page);
+    }
+
+    ImageTransformation xform(QRectF(image.rect()), Dpi(300, 300));
+    xform.setPreCropArea(QPolygonF(QRectF(0, 0, 1800, 2400)));
+    FilterData const data(FilterData(QString(), image), xform);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, xform.resultingRect()), text
+    );
+}
+
+BOOST_AUTO_TEST_CASE(dark_scan_border_is_not_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(300, 300, 1200, 1993);
+    {
+        QPainter painter(&image);
+        painter.fillRect(QRect(0, 0, 1800, 60), Qt::black);
+        painter.fillRect(QRect(0, 0, 60, 2400), Qt::black);
+        drawTextBlock(painter, text);
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()), text
+    );
+}
+
+BOOST_AUTO_TEST_CASE(thin_dark_frame_is_not_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(300, 300, 1200, 1993);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        painter.setPen(QPen(Qt::black, 6));
+        painter.drawRect(QRect(0, 0, 1800, 2400));
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()), text
+    );
+}
+
+BOOST_AUTO_TEST_CASE(line_across_the_scan_is_not_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(300, 300, 1200, 1993);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        painter.fillRect(QRect(0, 100, 1800, 3), Qt::black);
+        painter.fillRect(QRect(1650, 0, 3, 2400), Qt::black);
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()), text
+    );
+}
+
+BOOST_AUTO_TEST_CASE(page_number_near_the_end_of_page_box_is_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(300, 300, 1200, 1993);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        drawTextBlock(painter, QRect(300, 2364, 62, 25));
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, QRectF(0, 0, 1800, 2394)), text.united(QRect(300, 2364, 62, 25))
+    );
+}
+
+BOOST_AUTO_TEST_CASE(page_number_near_the_top_edge_is_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(300, 108, 1200, 2185);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        drawTextBlock(painter, QRect(300, 12, 62, 25));
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()), text.united(QRect(300, 12, 62, 25))
+    );
+}
+
+BOOST_AUTO_TEST_CASE(empty_page_with_paper_texture_has_no_content)
+{
+    QImage image(QSize(1800, 2400), QImage::Format_Grayscale8);
+    std::mt19937 random(1);
+    for (int y = 0; y < image.height(); ++y) {
+        uchar* const line = image.scanLine(y);
+        for (int x = 0; x < image.width(); ++x) {
+            line[x] = static_cast<uchar>(217 + random() % 17);
+        }
+    }
+    image.setDotsPerMeterX(qRound(300 / 0.0254));
+    image.setDotsPerMeterY(qRound(300 / 0.0254));
+
+    FilterData const data(QString(), image);
+    BOOST_CHECK(ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()).isEmpty());
+}
+
+BOOST_AUTO_TEST_CASE(next_page_behind_oblique_cut_is_not_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(800, 900, 701, 1177);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        drawTextBlock(painter, QRect(20, 20, 300, 600));
+    }
+
+    ImageTransformation xform(QRectF(image.rect()), Dpi(300, 300));
+    // The cut goes from the top edge to the left edge, so a shifted cut would show the other text.
+    xform.setPreCropArea(
+        QPolygonF() << QPointF(800, 0) << QPointF(1800, 0) << QPointF(1800, 2400) << QPointF(0, 2400) << QPointF(0, 1500)
+    );
+    FilterData const data(FilterData(QString(), image), xform);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, xform.resultingRect()), text
+    );
+}
+
+BOOST_AUTO_TEST_CASE(paper_speck_near_the_edge_is_not_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(300, 300, 1200, 1993);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        painter.fillRect(QRect(900, 2360, 12, 12), Qt::black);
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()), text
+    );
+}
+
+BOOST_AUTO_TEST_CASE(asterisks_near_the_edge_are_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(300, 300, 1200, 1993);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        for (int x = 300; x < 500; x += 80) {
+            painter.fillRect(QRect(x, 2364, 14, 14), Qt::black);
+        }
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()), text.united(QRect(300, 2364, 174, 14))
+    );
+}
+
+BOOST_AUTO_TEST_CASE(asterisks_near_the_edge_of_sideways_scan_are_content)
+{
+    QImage image(makeImage(QSize(1800, 2400), 300, 300));
+    QRect const text(108, 300, 1181, 1993);
+    {
+        QPainter painter(&image);
+        drawTextBlock(painter, text);
+        for (int y = 300; y < 500; y += 80) {
+            painter.fillRect(QRect(12, y, 14, 14), Qt::black);
+        }
+    }
+
+    FilterData const data(QString(), image);
+    checkContentBox(
+        ContentBoxFinder::findContentBox(NoCancelStatus(), data, data.xform().resultingRect()),
+        text.united(QRect(12, 300, 14, 174))
+    );
 }
 
 BOOST_AUTO_TEST_SUITE_END();

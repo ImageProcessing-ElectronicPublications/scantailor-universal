@@ -56,10 +56,10 @@ OrderByOutsideContentProvider::hint(PageId const& page) const
 {
     int const ink = outsideInk(page);
     if (ink < 0) {
-        return QObject::tr("outside the box: ?");
+        return QObject::tr("outside: ?");
     }
     double const mm_per_pixel = 25.4 / 150;
-    return QObject::tr("outside the box: %1 mm²").arg(ink * mm_per_pixel * mm_per_pixel, 0, 'f', 1);
+    return QObject::tr("outside: %1 mm²").arg(ink * mm_per_pixel * mm_per_pixel, 0, 'f', 1);
 }
 
 } // namespace select_content

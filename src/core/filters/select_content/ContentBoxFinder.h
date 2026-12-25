@@ -54,6 +54,10 @@ public:
 private:
     class Garbage;
 
+    static QRect search(
+        TaskStatus const& status, imageproc::BinaryImage bw150, DebugImages* dbg, Masks* masks,
+        imageproc::BinaryImage* print);
+
     static void segmentGarbage(
         imageproc::BinaryImage const& garbage,
         imageproc::BinaryImage& hor_garbage,

@@ -26,9 +26,11 @@
 #include "imageproc/BinaryImage.h"
 #include "imageproc/BinaryThreshold.h"
 #include "imageproc/Binarize.h"
+#include "imageproc/Constants.h"
 #include "imageproc/BWColor.h"
 #include "imageproc/Connectivity.h"
 #include "imageproc/ConnComp.h"
+#include "imageproc/ConnCompEraser.h"
 #include "imageproc/ConnCompEraserExt.h"
 #include "imageproc/Transform.h"
 #include "imageproc/RasterOp.h"
@@ -57,6 +59,7 @@
 #include <vector>
 #include <algorithm>
 #include <limits>
+#include <cmath>
 #include <math.h>
 #include <stdlib.h>
 #include <limits.h>
@@ -109,6 +112,140 @@ struct PreferVertical {
     }
 };
 
+// The print near the edge of the scan is close to the black area outside, so without these margins it looks like garbage.
+double const MARGIN_ABOVE_AND_BELOW_MM = 15.0;
+double const MARGIN_AT_SIDES_MM = 10.0;
+// These sizes are in pixels at 150 DPI.
+int const MIN_PRINT_SIZE = 10;
+int const MIN_PRINT_INK = 20;
+int const MAX_ROW_STEP = 60;
+
+// The margins in pixels of the scan, which can lie on its side.
+QSize
+scanMargin(ImageTransformation const& xform)
+{
+    bool const sideways = xform.preRotation().toDegrees() % 180 != 0;
+    double const hor_mm = sideways ? MARGIN_ABOVE_AND_BELOW_MM : MARGIN_AT_SIDES_MM;
+    double const vert_mm = sideways ? MARGIN_AT_SIDES_MM : MARGIN_ABOVE_AND_BELOW_MM;
+    return QSize(
+        qRound(hor_mm * constants::MM2INCH * xform.origDpi().horizontal()),
+        qRound(vert_mm * constants::MM2INCH * xform.origDpi().vertical())
+    );
+}
+
+// Only the edges on the border of the scan get a margin, because the other page is behind a split line.
+QPolygonF
+withMargins(QPolygonF const& orig_area, QRectF const& scan, QSize const& margin)
+{
+    double const tolerance = 1.0;
+    QRectF const area(orig_area.boundingRect());
+    QRectF const outer(scan.adjusted(-margin.width(), -margin.height(), margin.width(), margin.height()));
+
+    // The part of the area along one side of the scan, which continues into the corner of the margins.
+    auto const span = [&](bool const horizontal, double const side, double& from, double& to) {
+        from = std::numeric_limits<double>::max();
+        to = -from;
+        for (QPointF const& p : orig_area) {
+            if (std::abs((horizontal ? p.y() : p.x()) - side) <= tolerance) {
+                from = std::min(from, horizontal ? p.x() : p.y());
+                to = std::max(to, horizontal ? p.x() : p.y());
+            }
+        }
+        if (from <= (horizontal ? scan.left() : scan.top()) + tolerance) {
+            from = horizontal ? outer.left() : outer.top();
+        }
+        if (to >= (horizontal ? scan.right() : scan.bottom()) - tolerance) {
+            to = horizontal ? outer.right() : outer.bottom();
+        }
+        return to - from > tolerance;
+    };
+
+    QPolygonF res(orig_area);
+    double from, to;
+    // The rectangles overlap the area by some pixels, so that the union has no gaps.
+    if (area.top() <= scan.top() + tolerance && span(true, scan.top(), from, to)) {
+        res = res.united(QPolygonF(QRectF(QPointF(from, outer.top()), QPointF(to, scan.top() + 2 * tolerance))));
+    }
+    if (area.bottom() >= scan.bottom() - tolerance && span(true, scan.bottom(), from, to)) {
+        res = res.united(QPolygonF(QRectF(QPointF(from, scan.bottom() - 2 * tolerance), QPointF(to, outer.bottom()))));
+    }
+    if (area.left() <= scan.left() + tolerance && span(false, scan.left(), from, to)) {
+        res = res.united(QPolygonF(QRectF(QPointF(outer.left(), from), QPointF(scan.left() + 2 * tolerance, to))));
+    }
+    if (area.right() >= scan.right() - tolerance && span(false, scan.right(), from, to)) {
+        res = res.united(QPolygonF(QRectF(QPointF(scan.right() - 2 * tolerance, from), QPointF(outer.right(), to))));
+    }
+    return res;
+}
+
+// Shadows and lines that touch the border of the scan are not print, and with a margin they look like free content.
+void
+eraseContentAtScanBorder(BinaryImage& bw150, QTransform const& scan_to_150dpi, QRectF const& scan)
+{
+    QPolygonF const outer(scan_to_150dpi.map(QPolygonF(scan)));
+    double const x_scale = std::hypot(scan_to_150dpi.m11(), scan_to_150dpi.m12());
+    double const y_scale = std::hypot(scan_to_150dpi.m21(), scan_to_150dpi.m22());
+    double const depth = 2.0;
+    QPolygonF const inner(
+        scan_to_150dpi.map(QPolygonF(scan.adjusted(depth / x_scale, depth / y_scale, -depth / x_scale, -depth / y_scale)))
+    );
+    BinaryImage seed(bw150);
+    PolygonRasterizer::fillExcept(seed, WHITE, outer, Qt::WindingFill);
+    PolygonRasterizer::fill(seed, WHITE, inner, Qt::WindingFill);
+    BinaryImage const touching(seedFill(seed, bw150, CONN8));
+    rasterOp<RopSubtract<RopDst, RopSrc> >(bw150, touching);
+}
+
+// The parts of the ink outside the box that look like print, because a paper speck must not enlarge the box.
+std::vector<QRect>
+printOutside(BinaryImage print, QRect const& box, QTransform const& scan_to_150dpi, QRectF const& scan)
+{
+    int const slack = 6;
+    print.fill(box.adjusted(-slack, -slack, slack, slack), WHITE);
+    eraseContentAtScanBorder(print, scan_to_150dpi, scan);
+
+    std::vector<QRect> small_parts;
+    std::vector<QRect> res;
+    // The letters of a word and the pieces of a pale digit become one part.
+    int const reach = 2;
+    ConnCompEraser eraser(dilateBrick(print, QSize(2 * reach + 1, 2 * reach + 1)), CONN8);
+    for (ConnComp part(eraser.nextConnComp()); !part.isNull(); part = eraser.nextConnComp()) {
+        QRect const rect(part.rect().adjusted(reach, reach, -reach, -reach).intersected(print.rect()));
+        int const size = std::max(rect.width(), rect.height());
+        int const ink = print.countBlackPixels(rect);
+        if (size >= MIN_PRINT_SIZE && ink >= MIN_PRINT_INK) {
+            res.push_back(rect);
+        } else if (size >= MIN_PRINT_SIZE / 2 && ink >= MIN_PRINT_INK / 2) {
+            small_parts.push_back(rect);
+        }
+    }
+    // Small parts are print only in a row, for example asterisks or the pieces of a pale page number.
+    for (size_t i = 0; i < small_parts.size(); ++i) {
+        for (size_t j = 0; j < small_parts.size(); ++j) {
+            QPoint const distance(small_parts[i].center() - small_parts[j].center());
+            int const along = std::max(std::abs(distance.x()), std::abs(distance.y()));
+            int const across = std::min(std::abs(distance.x()), std::abs(distance.y()));
+            // The row is vertical in a scan that lies on its side.
+            if (i != j && across <= MIN_PRINT_SIZE / 2 && along <= MAX_ROW_STEP) {
+                res.push_back(small_parts[i]);
+                break;
+            }
+        }
+    }
+    return res;
+}
+
+BinaryImage
+croppedTo(BinaryImage const& image, QRect const& rect)
+{
+    BinaryImage res(rect.size(), WHITE);
+    QRect const common(rect.intersected(image.rect()));
+    if (!common.isEmpty()) {
+        rasterOp<RopSrc>(res, common.translated(-rect.topLeft()), image, common.topLeft());
+    }
+    return res;
+}
+
 } // anonymous namespace
 
 QRectF
@@ -119,7 +256,8 @@ ContentBoxFinder::findContentBox(
     ImageTransformation xform_150dpi(data.xform());
     xform_150dpi.preScaleToDpi(Dpi(150, 150));
 
-    if (xform_150dpi.resultingRect().toRect().isEmpty()) {
+    QRect const page_area150(xform_150dpi.resultingRect().toRect());
+    if (page_area150.isEmpty()) {
         return QRectF();
     }
 
@@ -129,9 +267,7 @@ ContentBoxFinder::findContentBox(
 
     QImage gray150(
         transformToGray(
-            data_gray_image, xform_150dpi.transform(),
-            xform_150dpi.resultingRect().toRect(),
-            OutsidePixels::assumeColor(outside_color)
+            data_gray_image, xform_150dpi.transform(), page_area150, OutsidePixels::assumeColor(outside_color)
         )
     );
     // Note that we fill new areas that appear as a result of
@@ -142,6 +278,7 @@ ContentBoxFinder::findContentBox(
     }
 
     BinaryImage bw150(binarizeWolf(gray150, QSize(51, 51), 50));
+    gray150 = QImage();
     if (dbg) {
         dbg->add(bw150, "bw150");
     }
@@ -149,14 +286,73 @@ ContentBoxFinder::findContentBox(
     // Use the inverse of the final mapping of this function, because it includes the DPI change and the rotation.
     QTransform const to_150dpi(data.xform().transform().inverted() * xform_150dpi.transform());
     // Keep about 1 mm around the page box, because the shadow filter removes content that touches the mask.
-    QRectF const page_rect150(to_150dpi.map(page_rect).boundingRect().adjusted(-6, -6, 6, 6));
-    PolygonRasterizer::fillExcept(
-        bw150, BLACK, page_rect150, Qt::WindingFill
-    );
+    double const slack = 6.0;
+    QRectF page_rect150(to_150dpi.map(page_rect).boundingRect().adjusted(-slack, -slack, slack, slack));
+    QPolygonF const crop_area150(xform_150dpi.resultingPreCropArea());
 
-    PolygonRasterizer::fillExcept(
-        bw150, BLACK, xform_150dpi.resultingPreCropArea(), Qt::WindingFill
+    BinaryImage masked(bw150);
+    PolygonRasterizer::fillExcept(masked, BLACK, page_rect150.translated(-page_area150.topLeft()), Qt::WindingFill);
+    PolygonRasterizer::fillExcept(masked, BLACK, crop_area150.translated(-page_area150.topLeft()), Qt::WindingFill);
+    BinaryImage print;
+    QRect content_rect(search(status, masked, dbg, masks, &print));
+
+    QTransform const scan_to_page_area(
+        xform_150dpi.transform() * QTransform::fromTranslate(-page_area150.left(), -page_area150.top())
     );
+    QRectF const scan(data.xform().origRect());
+    // Without margins, the texture of an empty page touches the border and disappears, so this search finds empty pages.
+    std::vector<QRect> parts;
+    if (!content_rect.isEmpty()) {
+        parts = printOutside(print, content_rect, scan_to_page_area, scan);
+    }
+    if (!parts.empty()) {
+        QPolygonF const wide_area150(
+            xform_150dpi.transform().map(
+                withMargins(xform_150dpi.transformBack().map(crop_area150), scan, scanMargin(data.xform()))
+            )
+        );
+        QRect const wide_rect150(wide_area150.boundingRect().toRect().united(page_area150));
+        QPoint const shift(wide_rect150.topLeft() - page_area150.topLeft());
+
+        eraseContentAtScanBorder(bw150, scan_to_page_area, scan);
+        PolygonRasterizer::fillExcept(bw150, WHITE, scan_to_page_area.map(QPolygonF(scan)), Qt::WindingFill);
+        BinaryImage wide(croppedTo(bw150, wide_rect150.translated(-page_area150.topLeft())));
+
+        // A page box that reaches the side of the page includes the margin there.
+        if (page_rect150.left() <= page_area150.left()) {
+            page_rect150.setLeft(wide_rect150.left());
+        }
+        if (page_rect150.top() <= page_area150.top()) {
+            page_rect150.setTop(wide_rect150.top());
+        }
+        if (page_rect150.right() >= page_area150.right()) {
+            page_rect150.setRight(wide_rect150.right() + 1);
+        }
+        if (page_rect150.bottom() >= page_area150.bottom()) {
+            page_rect150.setBottom(wide_rect150.bottom() + 1);
+        }
+        PolygonRasterizer::fillExcept(wide, BLACK, page_rect150.translated(-wide_rect150.topLeft()), Qt::WindingFill);
+        PolygonRasterizer::fillExcept(wide, BLACK, wide_area150.translated(-wide_rect150.topLeft()), Qt::WindingFill);
+
+        // This search finds print near the edge of the scan, but it must not remove content.
+        QRect const wide_content(search(status, wide, dbg, 0, 0).translated(shift));
+        for (QRect const& part : parts) {
+            if (wide_content.contains(part.center())) {
+                content_rect = content_rect.united(part);
+            }
+        }
+    }
+
+    // Transform back from 150dpi.
+    QTransform combined_xform(xform_150dpi.transform().inverted());
+    combined_xform *= data.xform().transform();
+    return combined_xform.map(QRectF(content_rect.translated(page_area150.topLeft()))).boundingRect();
+}
+
+QRect
+ContentBoxFinder::search(
+    TaskStatus const& status, BinaryImage bw150, DebugImages* dbg, Masks* masks, BinaryImage* print)
+{
     if (dbg) {
         dbg->add(bw150, "page_mask_applied");
     }
@@ -315,6 +511,9 @@ ContentBoxFinder::findContentBox(
         dbg->add(content_blocks, "more_trimming");
     }
 
+    if (print) {
+        *print = despeckled;
+    }
     despeckled.release();
 
     inPlaceRemoveAreasTouchingBorders(content_blocks, dbg);
@@ -457,10 +656,7 @@ ContentBoxFinder::findContentBox(
         }
     }
 
-    // Transform back from 150dpi.
-    QTransform combined_xform(xform_150dpi.transform().inverted());
-    combined_xform *= data.xform().transform();
-    return combined_xform.map(QRectF(content_rect)).boundingRect();
+    return content_rect;
 }
 
 namespace

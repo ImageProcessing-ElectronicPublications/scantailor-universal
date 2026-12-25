@@ -633,6 +633,7 @@ private:
 
     bool parseCli(QStringList const& argv);
     void addImage(QString const& path);
+    void addImagesFromLine(QString const& line);
     void setup();
     page_split::LayoutType fetchLayoutType();
     output::ColorParams::ColorMode fetchColorMode();

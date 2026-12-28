@@ -257,6 +257,14 @@ public:
     {
         return m_options.value("content-snap");
     }
+    bool hasFillZone() const
+    {
+        return contains("fill-zone");
+    }
+    QString fillZone() const
+    {
+        return m_options.value("fill-zone");
+    }
     // Any of these options forces one DPI for all images.
     bool hasDpi() const
     {

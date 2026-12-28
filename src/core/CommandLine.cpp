@@ -383,6 +383,7 @@ CommandLine::setup()
     m_contentDeviation = fetchContentDeviation();
     m_orientation = fetchOrientation();
     m_threshold = fetchThreshold();
+    m_despeckleLevel = fetchDespeckleLevel();
     m_deskewAngle = fetchDeskewAngle();
     m_deskewMode = fetchDeskewMode();
     m_skewDeviation = fetchSkewDeviation();

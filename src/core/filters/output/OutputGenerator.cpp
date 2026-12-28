@@ -2196,7 +2196,8 @@ OutputGenerator::binarize(QImage const& image,
     QPainterPath path;
     path.addPolygon(crop_area);
 
-    if (path.contains(image.rect()) && !mask) {
+    // The other methods are in the overload with a mask, so only Otsu can take this short way.
+    if (path.contains(image.rect()) && !mask && m_colorParams.blackWhiteOptions().thresholdMethod() == T_OTSU) {
         BinaryThreshold const bw_thresh(BinaryThreshold::otsuThreshold(image));
         return BinaryImage(image, adjustThreshold(bw_thresh, adjustment));
     } else {

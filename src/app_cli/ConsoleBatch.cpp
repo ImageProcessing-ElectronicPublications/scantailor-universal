@@ -815,6 +815,15 @@ ConsoleBatch::process()
         endFilterIdx = ef;
     }
 
+    if (cli.hasBwMethod()) {
+        // Check the name before the first filter, so that a typo does not stop a long run at its end.
+        bool known = false;
+        output::BlackWhiteOptions::parseThresholdMethod(cli.getBwMethod(), &known);
+        if (!known) {
+            throw std::runtime_error("Error: --bw-method must be otsu, sauvola, wolf, window, bradley, grad or edgediv.");
+        }
+    }
+
     int const split_idx = m_ptrStages->pageSplitFilterIdx();
     bool const split_in_run = startFilterIdx <= split_idx && endFilterIdx >= split_idx;
     // A load error ends the run early, but a missing preview is a note only when the user asked for a run without filter 4.
@@ -2451,9 +2460,23 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
         }
 
         if (cli.hasThreshold()) {
-            output::BlackWhiteOptions bwo;
+            // Default options would take the method of the page back to Otsu.
+            output::BlackWhiteOptions bwo(colorParams.blackWhiteOptions());
             bwo.setThresholdAdjustment(cli.getThreshold());
             colorParams.setBlackWhiteOptions(bwo);
+        }
+
+        if (cli.hasBwMethod()) {
+            output::ThresholdFilter const method = output::BlackWhiteOptions::parseThresholdMethod(cli.getBwMethod());
+            output::BlackWhiteOptions bwo(colorParams.blackWhiteOptions());
+            if (bwo.thresholdMethod() != method) {
+                bwo.setThresholdMethod(method);
+                // The radius and the coefficient of the old method are wrong for the new one.
+                bwo.setThresholdManual(false);
+                bwo.setThresholdRadius(bwo.getThresholdDefaultRadius());
+                bwo.setThresholdCoef(bwo.getThresholdDefaultCoef());
+                colorParams.setBlackWhiteOptions(bwo);
+            }
         }
 
         params.setColorParams(colorParams);

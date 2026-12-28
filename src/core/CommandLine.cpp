@@ -126,6 +126,7 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "filling-color";
     opts << "grayscale-first";
     opts << "threshold";
+    opts << "bw-method";
     opts << "despeckle";
     opts << "dewarping";
     opts << "depth-perception";
@@ -567,6 +568,9 @@ CommandLine::printHelp()
     std::cout << "\t\t\t\t\t\t   --json-progress then gives grayscale_detected and chroma in the page_done lines." << std::endl;
     std::cout << "\t\t\t\t\t\t   --white-margins, --normalize-illumination and the layer options reset it, so give it again with them." << std::endl;
     std::cout << "\t--threshold=<n>\t\t\t\t-- n<0 thinner, n>0 thicker; default: 0" << std::endl;
+    std::cout << "\t--bw-method=<otsu|sauvola|wolf|window|bradley|grad|edgediv>" << std::endl;
+    std::cout << "\t\t\t\t\t\t-- black and white output: one threshold for the page (otsu) or a local one; default: otsu" << std::endl;
+    std::cout << "\t\t\t\t\t\t   a page with dewarping always uses otsu" << std::endl;
     std::cout << "\t--despeckle=<off|cautious|normal|aggressive>\n\t\t\t\t\t\t-- default: normal" << std::endl;
     std::cout << "\t--dewarping=<off|auto>\t\t\t-- default: off" << std::endl;
     std::cout << "\t--depth-perception=<1.0...3.0>\t\t-- default: 2.0" << std::endl;

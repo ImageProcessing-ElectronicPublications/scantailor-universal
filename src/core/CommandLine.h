@@ -347,6 +347,14 @@ public:
     {
         return contains("threshold") && !m_options["threshold"].isEmpty();
     }
+    bool hasBwMethod() const
+    {
+        return contains("bw-method");
+    }
+    QString getBwMethod() const
+    {
+        return m_options["bw-method"].toLower();
+    }
     bool hasDespeckle() const
     {
         return contains("despeckle") && !m_options["despeckle"].isEmpty();

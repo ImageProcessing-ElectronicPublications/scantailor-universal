@@ -493,6 +493,49 @@ isResourcePath(QString const& path)
     return path.startsWith(QLatin1Char(':'));
 }
 
+// Qt gives a cut JPEG file as a good image with a gray or an empty lower part, so only the file shows the loss.
+static bool
+isJpegCut(QString const& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    auto const byte = [&file]() {
+        char c = 0;
+        return file.getChar(&c) ? int(uchar(c)) : -1;
+    };
+    if (byte() != 0xFF || byte() != 0xD8) {
+        return false;
+    }
+    // The end mark of a thumbnail in the header is not the end of the image, so the search starts after the header.
+    for (;;) {
+        int marker = byte();
+        while (marker == 0xFF) {
+            marker = byte();
+        }
+        if (marker == 0xDA) {
+            break;
+        }
+        int const high = byte();
+        int const low = byte();
+        int const length = high * 256 + low;
+        if (marker < 0 || low < 0 || length < 2 || !file.seek(file.pos() + length - 2) || byte() != 0xFF) {
+            return file.atEnd();
+        }
+    }
+    // The end mark is almost always in the last bytes, so only a file without it there is read in full.
+    QByteArray const end_mark("\xFF\xD9", 2);
+    qint64 const tail = 1024 * 1024;
+    qint64 const image_start = file.pos();
+    file.seek(std::max(image_start, file.size() - tail));
+    if (file.readAll().contains(end_mark)) {
+        return false;
+    }
+    file.seek(image_start);
+    return !file.readAll().contains(end_mark);
+}
+
 void
 ConsoleBatch::checkImageFiles()
 {
@@ -528,6 +571,20 @@ ConsoleBatch::checkImageFiles()
             error = QStringLiteral("the image file cannot be read");
         }
         if (error.isEmpty()) {
+            if (isJpegCut(path)) {
+                ++m_warnings;
+                std::cerr << "Warning: The JPEG file has no end, so a part of the image is probably lost: "
+                          << native_path.toLocal8Bit().constData() << std::endl;
+                if (json) {
+                    QJsonObject ev;
+                    ev["event"] = QStringLiteral("warning");
+                    ev["warning"] = QStringLiteral("image_cut");
+                    ev["image"] = file.fileName();
+                    ev["image_path"] = native_path;
+                    ev["message"] = QStringLiteral("The JPEG file has no end, so a part of the image is probably lost.");
+                    printJsonLine(ev);
+                }
+            }
             continue;
         }
         ++bad_files;
@@ -781,6 +838,7 @@ ConsoleBatch::process()
         m_filterPages.clear();
     }
 
+    m_pagesLeft = true;
     if (startFilterIdx <= endFilterIdx) {
         // The automask and the thumbnails need the cache directory, and the GUI makes it at project load.
         Utils::maybeCreateCacheDir(m_outFileNameGen.outDir());
@@ -795,7 +853,18 @@ ConsoleBatch::process()
     LoadedImageCache image_cache(
         imageCacheBytes(cli, *m_ptrPages, *m_ptrStages->outputFilter()->getSettings(), threads)
     );
-    std::string load_error;
+    std::set<ImageId> failed_images;
+    int failed_pages = 0;
+    // A page without an image has no real parameters, and default ones would change the statistics of the other pages.
+    auto const loaded_pages = [&failed_images](PageSequence const& all) {
+        PageSequence loaded;
+        for (PageInfo const& page : all) {
+            if (failed_images.count(page.imageId()) == 0) {
+                loaded.append(page);
+            }
+        }
+        return loaded;
+    };
 
     // run filters
     for (int j = startFilterIdx; j <= endFilterIdx; j++) {
@@ -813,7 +882,7 @@ ConsoleBatch::process()
 
         // process pages
         PageSequence page_sequence = m_ptrPages->toPageSequence(PAGE_VIEW);
-        std::set<PageId> const selection = selectedPages(page_sequence);
+        std::set<PageId> const selection = selectedPages(loaded_pages(page_sequence));
         setupFilter(j, selection);
 
         // The JSON index is the position in the project pages of this stage, and a split in this run can change it.
@@ -841,7 +910,7 @@ ConsoleBatch::process()
 
         bool const auto_rotation = j == m_ptrStages->outputFilterIdx() && cli.isOutputRotationAuto();
         std::mutex mutex;
-        int failed_pages = 0;
+        int const failed_before = failed_pages;
         auto process_page = [&](int const page_index) {
             PageInfo const& page = pages[page_index];
             QJsonObject ev;
@@ -911,6 +980,7 @@ ConsoleBatch::process()
                     std::cerr << " (page " << page.imageId().page() << ")";
                 }
                 std::cerr << std::endl;
+                failed_images.insert(page.imageId());
                 ++failed_pages;
                 ++m_pageErrors;
             }
@@ -934,10 +1004,10 @@ ConsoleBatch::process()
             printJsonLine(ev);
         };
         runPages(num_pages, threads, process_page);
-        if (failed_pages > 0) {
-            // The later filters need this filter on all pages, so the run ends here as with --end-filter.
-            load_error = "Error: " + std::to_string(failed_pages) + " page(s) failed because their images cannot be loaded.";
+        if (failed_pages > failed_before && failed_pages - failed_before == num_pages) {
+            // No page is left for the later filters, so the run ends here as with --end-filter.
             endFilterIdx = j;
+            m_pagesLeft = false;
             break;
         }
 
@@ -963,19 +1033,19 @@ ConsoleBatch::process()
     }
 
     // setup rest filters with params from cli
-    const std::set<PageId> select_all = selectedPages(m_ptrPages->toPageSequence(PAGE_VIEW));
+    const std::set<PageId> select_all = selectedPages(loaded_pages(m_ptrPages->toPageSequence(PAGE_VIEW)));
     for (int j = endFilterIdx + 1; j <= m_ptrStages->count(); j++) {
         setupFilter(j, select_all);
     }
 
     // update statistics for executed filters
-    PageSequence const project_pages = m_ptrPages->toPageSequence(PAGE_VIEW);
+    PageSequence const project_pages = loaded_pages(m_ptrPages->toPageSequence(PAGE_VIEW));
     for (int j = 0; j <= endFilterIdx; j++) {
         m_ptrStages->filterAt(j)->updateStatistics(project_pages);
     }
 
-    if (!load_error.empty()) {
-        throw PageLoadError(load_error);
+    if (failed_pages > 0) {
+        throw PageLoadError("Error: " + std::to_string(failed_pages) + " page(s) failed because their images cannot be loaded.");
     }
 }
 

@@ -336,11 +336,11 @@ int main(int argc, char** argv)
         }
     }
 
-    // After a load error, the later filters did not run, so the CLI keeps the input project as it was.
-    bool const keep_input_project = !load_error.isEmpty() && cli.hasOutputProject() && !cli.projectFile().isEmpty()
+    // Without a page that loads, the later filters did not run, so the CLI keeps the input project as it was.
+    bool const keep_input_project = !load_error.isEmpty() && !cbatch->hasPagesLeft() && cli.hasOutputProject() && !cli.projectFile().isEmpty()
                                     && comparableFilePath(cli.outputProjectFile()) == comparableFilePath(cli.projectFile());
     if (keep_input_project) {
-        std::cerr << "Note: the CLI did not save the project, because a page failed and the output project is the input project."
+        std::cerr << "Note: the CLI did not save the project, because no page loaded and the output project is the input project."
                   << " Give a different file with -o to keep the results of this run." << std::endl;
     } else if (cli.hasOutputProject() && !cbatch->saveProject(cli.outputProjectFile())) {
         if (json) {

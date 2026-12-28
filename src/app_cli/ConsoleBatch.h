@@ -72,6 +72,12 @@ public:
     void process();
     bool saveProject(QString const project_file);
     int pageCount() const;
+    // False when the run stopped early, because no page had an image that loads.
+    bool hasPagesLeft() const
+    {
+        return m_pagesLeft;
+    }
+
     int pageErrorCount() const
     {
         return m_pageErrors;
@@ -89,6 +95,7 @@ public:
 private:
     bool batch;
     bool debug;
+    bool m_pagesLeft = false;
     int m_pageErrors;
     int m_warnings;
     IntrusivePtr<FileNameDisambiguator> m_ptrDisambiguator;

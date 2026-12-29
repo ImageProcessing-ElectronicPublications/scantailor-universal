@@ -30,6 +30,32 @@
 namespace output
 {
 
+namespace
+{
+
+// The project file rounds the numbers, so equal areas can have a small difference.
+bool sameArea(QRectF const& a, QRectF const& b)
+{
+    double const limit = 0.01;
+    return fabs(a.left() - b.left()) < limit && fabs(a.top() - b.top()) < limit
+           && fabs(a.right() - b.right()) < limit && fabs(a.bottom() - b.bottom()) < limit;
+}
+
+bool sameOutline(QPolygonF const& a, QPolygonF const& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (int i = 0; i < a.size(); ++i) {
+        if ((a[i] - b[i]).manhattanLength() >= 0.02) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // anonymous namespace
+
 OutputImageParams::OutputImageParams(QSize const& out_image_size, QRect const& content_rect,
     ImageTransformation xform,
     Dpi const& dpi, ColorParams const& color_params,
@@ -78,6 +104,11 @@ OutputImageParams::OutputImageParams(QDomElement const& el)
         m_grayscaleDetected(el.attribute("grayscaleDetected", "0") == "1"),
         m_outputRotation(Params::normalizeOutputRotation(el.attribute("outputRotation").toInt()))
 {
+    QDomElement const content_on_scan(el.namedItem("content-on-scan").toElement());
+    if (!content_on_scan.isNull()) {
+        m_contentOnScan = XmlUnmarshaller::rectF(content_on_scan);
+    }
+    m_outlineOnScan = XmlUnmarshaller::polygonF(el.namedItem("outline-on-scan").toElement());
 }
 
 QDomElement
@@ -111,6 +142,12 @@ OutputImageParams::toXml(QDomDocument& doc, QString const& name) const
     }
     if (m_outputRotation != 0) {
         el.setAttribute("outputRotation", m_outputRotation);
+    }
+    if (!m_contentOnScan.isNull()) {
+        el.appendChild(marshaller.rectF(m_contentOnScan, "content-on-scan"));
+    }
+    if (!m_outlineOnScan.isEmpty()) {
+        el.appendChild(marshaller.polygonF(m_outlineOnScan, "outline-on-scan"));
     }
 
     return el;
@@ -148,6 +185,12 @@ OutputImageParams::matches(OutputImageParams const& other) const
         return false;
     }
 
+    // A box can move on the scan and keep its place in the output, so the output rectangle alone does not show it.
+    if (!m_contentOnScan.isNull() && !other.m_contentOnScan.isNull()
+            && !sameArea(m_contentOnScan, other.m_contentOnScan)) {
+        return false;
+    }
+
     if (!colorParamsMatch(m_colorParams, m_despeckleLevel,
                           other.m_colorParams, other.m_despeckleLevel)) {
         return false;
@@ -165,6 +208,20 @@ OutputImageParams::matches(OutputImageParams const& other) const
     }
 
     return true;
+}
+
+bool
+OutputImageParams::matchesExceptPlace(OutputImageParams const& other) const
+{
+    if (m_contentOnScan.isNull() || other.m_contentOnScan.isNull()
+            || !sameOutline(m_outlineOnScan, other.m_outlineOnScan)) {
+        return false;
+    }
+
+    OutputImageParams moved(*this);
+    moved.m_size = other.m_size;
+    moved.m_contentRect = other.m_contentRect;
+    return moved.matches(other);
 }
 
 bool

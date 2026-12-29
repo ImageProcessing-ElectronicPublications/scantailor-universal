@@ -29,6 +29,7 @@ SET(
         RenderParams.cpp RenderParams.h
         ColorParams.cpp ColorParams.h
         OutputImageParams.cpp OutputImageParams.h
+        OutputMover.cpp OutputMover.h
         OutputFileParams.cpp OutputFileParams.h
         OutputParams.cpp OutputParams.h
         PictureLayerProperty.cpp PictureLayerProperty.h

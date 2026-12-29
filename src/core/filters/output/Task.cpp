@@ -37,6 +37,7 @@
 #include "PictureZoneComparator.h"
 #include "PictureZoneEditor.h"
 #include "FillZoneComparator.h"
+#include "FillColorProperty.h"
 #include "FillZoneEditor.h"
 #include "DespeckleState.h"
 #include "DespeckleView.h"
@@ -55,6 +56,7 @@
 #include "ThumbnailPixmapCache.h"
 #include "DebugImages.h"
 #include "OutputGenerator.h"
+#include "OutputMover.h"
 #include "GrayscaleDetector.h"
 #include "TiffWriter.h"
 #include "ImageLoader.h"
@@ -90,6 +92,29 @@ using namespace dewarping;
 
 namespace output
 {
+
+namespace
+{
+
+// A zone can go over the old page edge, and then only a white fill is the same on a larger page.
+bool allZonesFillWhite(ZoneSet const& zones)
+{
+    for (Zone const& zone : zones) {
+        IntrusivePtr<FillColorProperty const> const fill(zone.properties().locateOrDefault<FillColorProperty>());
+        if (fill->isAuto() || fill->color() != QColor(Qt::white)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QImage loadImage(QString const& file_path)
+{
+    QFile file(file_path);
+    return file.open(QIODevice::ReadOnly) ? ImageLoader::load(file, 0) : QImage();
+}
+
+} // anonymous namespace
 
 class Task::UiUpdater : public FilterResult
 {
@@ -307,6 +332,8 @@ Task::process(
     }
     int const output_rotation = params.outputRotation();
     new_output_image_params.setOutputRotation(output_rotation);
+    new_output_image_params.setContentOnScan(content_rect_phys.boundingRect());
+    new_output_image_params.setOutlineOnScan(new_xform.preCropArea());
 
 //begin of modified by monday2000
 //Quadro_Zoner
@@ -377,6 +404,16 @@ Task::process(
         m_ptrSettings->setParams(m_pageId, p);
     }
 
+    // Only white margins let the page move, because other margins show the scan around the content area.
+    bool const page_can_move = m_batchProcessing && render_params.whiteMargins() && !render_params.mixedOutput()
+                               && !render_params.fillBlack() && params.isBlackOnWhite()
+                               && (render_params.binaryOutput() || tiff_compression.colorId != COMPRESSION_JPEG)
+                               && params.dewarpingMode() == DewarpingMode::OFF && output_rotation == 0
+                               && allZonesFillWhite(new_fill_zones);
+    bool only_place_changed = false;
+    QImage moved_img;
+    BinaryImage moved_speckles_img;
+
     do { // Just to be able to break from it.
 
         std::unique_ptr<OutputParams> stored_output_params(
@@ -388,7 +425,9 @@ Task::process(
             break;
         }
 
-        if (!stored_output_params->outputImageParams().matches(new_output_image_params)) {
+        OutputImageParams const& stored_image_params = stored_output_params->outputImageParams();
+        only_place_changed = !stored_image_params.matches(new_output_image_params);
+        if (only_place_changed && !(page_can_move && stored_image_params.matchesExceptPlace(new_output_image_params))) {
             need_reprocess = true;
             break;
         }
@@ -458,7 +497,34 @@ Task::process(
             }
         }
 
+        if (only_place_changed && stored_output_params->forcedTiffFormat() != forced_tiff_format) {
+            need_reprocess = true;
+        }
+
+        if (only_place_changed && !need_reprocess) {
+            auto const move = [&](QImage const& image) {
+                return image.size() != stored_image_params.imageSize() ? QImage()
+                       : moveOutput(image, stored_image_params.contentRect(),
+                                    new_output_image_params.imageSize(), new_output_image_params.contentRect());
+            };
+            moved_img = move(loadImage(out_file_path));
+            need_reprocess = moved_img.isNull();
+            bool const has_speckles_file = params.despeckleLevel() != DESPECKLE_OFF
+                                           && params.colorParams().colorMode() != ColorParams::COLOR_GRAYSCALE;
+            if (has_speckles_file && !need_reprocess) {
+                QImage moved_speckles;
+                if (stored_output_params->specklesFileParams().matches(OutputFileParams(speckles_file_info))) {
+                    moved_speckles = move(loadImage(speckles_file_path));
+                }
+                need_reprocess = moved_speckles.isNull();
+                moved_speckles_img = BinaryImage(moved_speckles);
+            }
+        }
+
     } while (false);
+
+    bool const move_page = only_place_changed && !need_reprocess;
+    need_reprocess = need_reprocess || move_page;
 
     QImage out_img;
     BinaryImage automask_img;
@@ -515,15 +581,20 @@ Task::process(
         // OutputGenerator will write a new distortion model
         // there, if dewarping mode is AUTO.
 
-        out_img = generator.process(
-                      status, data, new_picture_zones, new_fill_zones,
-                      params.dewarpingMode(), distortion_model,
-                      params.depthPerception(),
-                      false,
-                      write_automask ? &automask_img : nullptr,
-                      write_speckles_file ? &speckles_img : nullptr,
-                      m_ptrDbg.get(), &m_pageId, &m_ptrSettings
-                  );
+        if (move_page) {
+            out_img = moved_img;
+            speckles_img = moved_speckles_img;
+        } else {
+            out_img = generator.process(
+                          status, data, new_picture_zones, new_fill_zones,
+                          params.dewarpingMode(), distortion_model,
+                          params.depthPerception(),
+                          false,
+                          write_automask ? &automask_img : nullptr,
+                          write_speckles_file ? &speckles_img : nullptr,
+                          m_ptrDbg.get(), &m_pageId, &m_ptrSettings
+                      );
+        }
 
         if ((params.dewarpingMode() == DewarpingMode::AUTO && distortion_model.isValid())
 //begin of modified by monday2000

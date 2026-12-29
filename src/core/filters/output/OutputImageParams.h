@@ -28,6 +28,8 @@
 #include "DespeckleLevel.h"
 #include <QSize>
 #include <QRect>
+#include <QRectF>
+#include <QPolygonF>
 
 class ImageTransformation;
 class QDomDocument;
@@ -133,6 +135,18 @@ public:
         m_outputRotation = degrees;
     }
 
+    // The bounds of the content area in the scan, which projects of older versions do not have.
+    void setContentOnScan(QRectF const& bounds)
+    {
+        m_contentOnScan = bounds;
+    }
+
+    // The page outline from the page split, because the output is white outside it.
+    void setOutlineOnScan(QPolygonF const& outline)
+    {
+        m_outlineOnScan = outline;
+    }
+
     QDomElement toXml(QDomDocument& doc, QString const& name) const;
 
     /**
@@ -140,6 +154,19 @@ public:
      *        to avoid re-generating the output image.
      */
     bool matches(OutputImageParams const& other) const;
+
+    // The same page, but the content area has another place or the page has another size.
+    bool matchesExceptPlace(OutputImageParams const& other) const;
+
+    QSize const& imageSize() const
+    {
+        return m_size;
+    }
+
+    QRect const& contentRect() const
+    {
+        return m_contentRect;
+    }
 private:
     class PartialXform
     {
@@ -213,6 +240,10 @@ private:
 
     // The size and the content box above stay in the unrotated output geometry.
     int m_outputRotation;
+
+    QRectF m_contentOnScan;
+
+    QPolygonF m_outlineOnScan;
 };
 
 } // namespace output

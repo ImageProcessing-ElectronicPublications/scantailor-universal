@@ -65,11 +65,15 @@ QImage moveBinary(QImage const& image, QRect const& kept, QSize const& new_size,
     return dst.toQImage();
 }
 
+// The output margins have this gray, because pure white is only for text.
+QRgb const MARGIN_WHITE = 0xfffefefe;
+
 bool isWhite(QImage const& image, QRect const& area)
 {
     for (int y = area.top(); y <= area.bottom(); ++y) {
         for (int x = area.left(); x <= area.right(); ++x) {
-            if ((image.pixel(x, y) & 0x00ffffff) != 0x00ffffff) {
+            QRgb const color = image.pixel(x, y);
+            if (qRed(color) < 0xfe || qGreen(color) < 0xfe || qBlue(color) < 0xfe) {
                 return false;
             }
         }
@@ -94,14 +98,14 @@ QImage moveColor(QImage const& image, QRect const& kept, QSize const& new_size, 
     }
     if (image.format() == QImage::Format_Indexed8) {
         QVector<QRgb> const colors(image.colorTable());
-        int const white = colors.indexOf(0xffffffff);
+        int const white = colors.indexOf(MARGIN_WHITE);
         if (white < 0) {
             return QImage();
         }
         dst.setColorTable(colors);
         dst.fill(white);
     } else {
-        dst.fill(Qt::white);
+        dst.fill(MARGIN_WHITE);
     }
 
     int const pixel_bytes = image.depth() / 8;

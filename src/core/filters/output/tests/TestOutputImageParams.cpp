@@ -51,6 +51,26 @@ BOOST_AUTO_TEST_CASE(detection_result_is_kept_in_project)
     BOOST_CHECK_CLOSE(loaded.grayscaleChroma(), 3.25, 0.001);
 }
 
+BOOST_AUTO_TEST_CASE(moved_box_does_not_match)
+{
+    QDomDocument doc;
+    QDomElement el(doc.createElement("image"));
+    el.setAttribute("tiff-compression", "lzw");
+    OutputImageParams const old_project(el);
+    OutputImageParams first(el);
+    first.setContentOnScan(QRectF(100.5, 200, 1000, 1500));
+    OutputImageParams const loaded(first.toXml(doc, "image"));
+    OutputImageParams second(el);
+    second.setContentOnScan(QRectF(100.5, 240, 1000, 1500));
+
+    BOOST_CHECK(first.matches(loaded));
+    BOOST_CHECK(first.matchesExceptPlace(loaded));
+    BOOST_CHECK(!first.matches(second));
+    BOOST_CHECK(!first.matchesExceptPlace(second));
+    BOOST_CHECK(old_project.matches(first));
+    BOOST_CHECK(!old_project.matchesExceptPlace(first));
+}
+
 BOOST_AUTO_TEST_CASE(page_without_midtones_keeps_negative_chroma)
 {
     QDomDocument doc;

@@ -42,7 +42,7 @@ QImage page(QImage::Format format, QPoint const& ink)
         image.fill(0);
         image.setPixel(ink, 1);
     } else {
-        image.fill(Qt::white);
+        image.fill(0xfffefefe);
         image.setPixel(ink, 0xff102030);
     }
     image.setDotsPerMeterX(23622);
@@ -55,7 +55,7 @@ int inkPixels(QImage const& image)
     int count = 0;
     for (int y = 0; y < image.height(); ++y) {
         for (int x = 0; x < image.width(); ++x) {
-            count += (image.pixel(x, y) & 0xffffff) != 0xffffff;
+            count += (image.pixel(x, y) & 0xffffff) < 0xfefefe;
         }
     }
     return count;

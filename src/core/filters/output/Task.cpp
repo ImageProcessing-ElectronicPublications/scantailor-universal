@@ -332,6 +332,7 @@ Task::process(
     }
     int const output_rotation = params.outputRotation();
     new_output_image_params.setOutputRotation(output_rotation);
+    new_output_image_params.setContentOnScan(content_rect_phys.boundingRect());
 
 //begin of modified by monday2000
 //Quadro_Zoner
@@ -404,6 +405,7 @@ Task::process(
 
     // Only white margins let the page move, because other margins show the scan around the content area.
     bool const page_can_move = m_batchProcessing && render_params.whiteMargins() && !render_params.mixedOutput()
+                               && !render_params.fillBlack() && params.isBlackOnWhite()
                                && params.dewarpingMode() == DewarpingMode::OFF && output_rotation == 0
                                && allZonesFillWhite(new_fill_zones);
     bool only_place_changed = false;
@@ -491,6 +493,10 @@ Task::process(
                 need_reprocess = true;
                 break;
             }
+        }
+
+        if (only_place_changed && stored_output_params->forcedTiffFormat() != forced_tiff_format) {
+            need_reprocess = true;
         }
 
         if (only_place_changed && !need_reprocess) {

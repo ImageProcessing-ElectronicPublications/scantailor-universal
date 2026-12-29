@@ -28,6 +28,7 @@
 #include "DespeckleLevel.h"
 #include <QSize>
 #include <QRect>
+#include <QRectF>
 
 class ImageTransformation;
 class QDomDocument;
@@ -133,6 +134,12 @@ public:
         m_outputRotation = degrees;
     }
 
+    // The bounds of the content area in the scan, which projects of older versions do not have.
+    void setContentOnScan(QRectF const& bounds)
+    {
+        m_contentOnScan = bounds;
+    }
+
     QDomElement toXml(QDomDocument& doc, QString const& name) const;
 
     /**
@@ -226,6 +233,8 @@ private:
 
     // The size and the content box above stay in the unrotated output geometry.
     int m_outputRotation;
+
+    QRectF m_contentOnScan;
 };
 
 } // namespace output

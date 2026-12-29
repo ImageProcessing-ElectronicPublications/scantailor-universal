@@ -30,6 +30,19 @@
 namespace output
 {
 
+namespace
+{
+
+// The project file rounds the numbers, so equal areas can have a small difference.
+bool sameArea(QRectF const& a, QRectF const& b)
+{
+    double const limit = 0.01;
+    return fabs(a.left() - b.left()) < limit && fabs(a.top() - b.top()) < limit
+           && fabs(a.right() - b.right()) < limit && fabs(a.bottom() - b.bottom()) < limit;
+}
+
+} // anonymous namespace
+
 OutputImageParams::OutputImageParams(QSize const& out_image_size, QRect const& content_rect,
     ImageTransformation xform,
     Dpi const& dpi, ColorParams const& color_params,
@@ -78,6 +91,10 @@ OutputImageParams::OutputImageParams(QDomElement const& el)
         m_grayscaleDetected(el.attribute("grayscaleDetected", "0") == "1"),
         m_outputRotation(Params::normalizeOutputRotation(el.attribute("outputRotation").toInt()))
 {
+    QDomElement const content_on_scan(el.namedItem("content-on-scan").toElement());
+    if (!content_on_scan.isNull()) {
+        m_contentOnScan = XmlUnmarshaller::rectF(content_on_scan);
+    }
 }
 
 QDomElement
@@ -111,6 +128,9 @@ OutputImageParams::toXml(QDomDocument& doc, QString const& name) const
     }
     if (m_outputRotation != 0) {
         el.setAttribute("outputRotation", m_outputRotation);
+    }
+    if (!m_contentOnScan.isNull()) {
+        el.appendChild(marshaller.rectF(m_contentOnScan, "content-on-scan"));
     }
 
     return el;
@@ -148,6 +168,12 @@ OutputImageParams::matches(OutputImageParams const& other) const
         return false;
     }
 
+    // A box can move on the scan and keep its place in the output, so the output rectangle alone does not show it.
+    if (!m_contentOnScan.isNull() && !other.m_contentOnScan.isNull()
+            && !sameArea(m_contentOnScan, other.m_contentOnScan)) {
+        return false;
+    }
+
     if (!colorParamsMatch(m_colorParams, m_despeckleLevel,
                           other.m_colorParams, other.m_despeckleLevel)) {
         return false;
@@ -170,6 +196,10 @@ OutputImageParams::matches(OutputImageParams const& other) const
 bool
 OutputImageParams::matchesExceptPlace(OutputImageParams const& other) const
 {
+    if (m_contentOnScan.isNull() || other.m_contentOnScan.isNull()) {
+        return false;
+    }
+
     OutputImageParams moved(*this);
     moved.m_size = other.m_size;
     moved.m_contentRect = other.m_contentRect;

@@ -101,6 +101,7 @@ CacheDrivenTask::process(
             );
             new_output_image_params.setBlackOnWhite(params.isBlackOnWhite());
             new_output_image_params.setOutputRotation(params.outputRotation());
+            new_output_image_params.setContentOnScan(content_rect_phys.boundingRect());
 
             if (!stored_output_params->outputImageParams().matches(new_output_image_params)) {
                 need_reprocess = true;

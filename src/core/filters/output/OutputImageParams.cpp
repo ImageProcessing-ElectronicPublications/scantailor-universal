@@ -41,6 +41,19 @@ bool sameArea(QRectF const& a, QRectF const& b)
            && fabs(a.right() - b.right()) < limit && fabs(a.bottom() - b.bottom()) < limit;
 }
 
+bool sameOutline(QPolygonF const& a, QPolygonF const& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (int i = 0; i < a.size(); ++i) {
+        if ((a[i] - b[i]).manhattanLength() >= 0.02) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // anonymous namespace
 
 OutputImageParams::OutputImageParams(QSize const& out_image_size, QRect const& content_rect,
@@ -95,6 +108,7 @@ OutputImageParams::OutputImageParams(QDomElement const& el)
     if (!content_on_scan.isNull()) {
         m_contentOnScan = XmlUnmarshaller::rectF(content_on_scan);
     }
+    m_outlineOnScan = XmlUnmarshaller::polygonF(el.namedItem("outline-on-scan").toElement());
 }
 
 QDomElement
@@ -131,6 +145,9 @@ OutputImageParams::toXml(QDomDocument& doc, QString const& name) const
     }
     if (!m_contentOnScan.isNull()) {
         el.appendChild(marshaller.rectF(m_contentOnScan, "content-on-scan"));
+    }
+    if (!m_outlineOnScan.isEmpty()) {
+        el.appendChild(marshaller.polygonF(m_outlineOnScan, "outline-on-scan"));
     }
 
     return el;
@@ -196,7 +213,8 @@ OutputImageParams::matches(OutputImageParams const& other) const
 bool
 OutputImageParams::matchesExceptPlace(OutputImageParams const& other) const
 {
-    if (m_contentOnScan.isNull() || other.m_contentOnScan.isNull()) {
+    if (m_contentOnScan.isNull() || other.m_contentOnScan.isNull()
+            || !sameOutline(m_outlineOnScan, other.m_outlineOnScan)) {
         return false;
     }
 

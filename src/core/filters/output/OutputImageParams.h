@@ -29,6 +29,7 @@
 #include <QSize>
 #include <QRect>
 #include <QRectF>
+#include <QPolygonF>
 
 class ImageTransformation;
 class QDomDocument;
@@ -140,6 +141,12 @@ public:
         m_contentOnScan = bounds;
     }
 
+    // The page outline from the page split, because the output is white outside it.
+    void setOutlineOnScan(QPolygonF const& outline)
+    {
+        m_outlineOnScan = outline;
+    }
+
     QDomElement toXml(QDomDocument& doc, QString const& name) const;
 
     /**
@@ -235,6 +242,8 @@ private:
     int m_outputRotation;
 
     QRectF m_contentOnScan;
+
+    QPolygonF m_outlineOnScan;
 };
 
 } // namespace output

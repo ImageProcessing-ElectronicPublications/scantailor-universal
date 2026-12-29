@@ -96,12 +96,12 @@ namespace output
 namespace
 {
 
-// A zone with another color can go over the old page edge, and then the old file does not hold all of it.
+// A zone can go over the old page edge, and then only a white fill is the same on a larger page.
 bool allZonesFillWhite(ZoneSet const& zones)
 {
     for (Zone const& zone : zones) {
         IntrusivePtr<FillColorProperty const> const fill(zone.properties().locateOrDefault<FillColorProperty>());
-        if (!fill->isAuto() && fill->color() != QColor(Qt::white)) {
+        if (fill->isAuto() || fill->color() != QColor(Qt::white)) {
             return false;
         }
     }
@@ -333,6 +333,7 @@ Task::process(
     int const output_rotation = params.outputRotation();
     new_output_image_params.setOutputRotation(output_rotation);
     new_output_image_params.setContentOnScan(content_rect_phys.boundingRect());
+    new_output_image_params.setOutlineOnScan(new_xform.preCropArea());
 
 //begin of modified by monday2000
 //Quadro_Zoner
@@ -406,6 +407,7 @@ Task::process(
     // Only white margins let the page move, because other margins show the scan around the content area.
     bool const page_can_move = m_batchProcessing && render_params.whiteMargins() && !render_params.mixedOutput()
                                && !render_params.fillBlack() && params.isBlackOnWhite()
+                               && (render_params.binaryOutput() || tiff_compression.colorId != COMPRESSION_JPEG)
                                && params.dewarpingMode() == DewarpingMode::OFF && output_rotation == 0
                                && allZonesFillWhite(new_fill_zones);
     bool only_place_changed = false;

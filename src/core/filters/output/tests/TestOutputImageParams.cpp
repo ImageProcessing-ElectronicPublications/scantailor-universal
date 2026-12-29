@@ -67,6 +67,11 @@ BOOST_AUTO_TEST_CASE(moved_box_does_not_match)
     BOOST_CHECK(first.matchesExceptPlace(loaded));
     BOOST_CHECK(!first.matches(second));
     BOOST_CHECK(!first.matchesExceptPlace(second));
+    OutputImageParams split(first);
+    split.setOutlineOnScan(QPolygonF(QRectF(0, 0, 1200, 1800)));
+    BOOST_CHECK(first.matches(split));
+    BOOST_CHECK(!first.matchesExceptPlace(split));
+    BOOST_CHECK(split.matchesExceptPlace(OutputImageParams(split.toXml(doc, "image"))));
     BOOST_CHECK(old_project.matches(first));
     BOOST_CHECK(!old_project.matchesExceptPlace(first));
 }

@@ -140,6 +140,19 @@ public:
      *        to avoid re-generating the output image.
      */
     bool matches(OutputImageParams const& other) const;
+
+    // The same page, but the content area has another place or the page has another size.
+    bool matchesExceptPlace(OutputImageParams const& other) const;
+
+    QSize const& imageSize() const
+    {
+        return m_size;
+    }
+
+    QRect const& contentRect() const
+    {
+        return m_contentRect;
+    }
 private:
     class PartialXform
     {

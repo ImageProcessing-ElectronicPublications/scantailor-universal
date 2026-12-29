@@ -168,6 +168,15 @@ OutputImageParams::matches(OutputImageParams const& other) const
 }
 
 bool
+OutputImageParams::matchesExceptPlace(OutputImageParams const& other) const
+{
+    OutputImageParams moved(*this);
+    moved.m_size = other.m_size;
+    moved.m_contentRect = other.m_contentRect;
+    return moved.matches(other);
+}
+
+bool
 OutputImageParams::colorParamsMatch(
     ColorParams const& cp1, DespeckleLevel const dl1,
     ColorParams const& cp2, DespeckleLevel const dl2)

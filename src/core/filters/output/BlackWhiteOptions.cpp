@@ -175,8 +175,12 @@ BlackWhiteOptions::operator!=(BlackWhiteOptions const& other) const
 }
 
 ThresholdFilter
-BlackWhiteOptions::parseThresholdMethod(QString const& str)
+BlackWhiteOptions::parseThresholdMethod(QString const& str, bool* known)
 {
+    if (known)
+    {
+        *known = true;
+    }
     if (str == "sauvola")
     {
         return T_SAUVOLA;
@@ -203,6 +207,10 @@ BlackWhiteOptions::parseThresholdMethod(QString const& str)
     }
     else
     {
+        if (known)
+        {
+            *known = str == "otsu";
+        }
         return T_OTSU;
     }
 }

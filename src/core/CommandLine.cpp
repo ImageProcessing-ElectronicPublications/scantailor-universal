@@ -92,6 +92,7 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "content-detection";
     opts << "content-box";
     opts << "content-snap";
+    opts << "fill-zone";
     opts << "content-deviation";
     opts << "enable-auto-margins";
     opts << "margins";
@@ -125,6 +126,7 @@ CommandLine::parseCli(QStringList const& argv)
     opts << "filling-color";
     opts << "grayscale-first";
     opts << "threshold";
+    opts << "bw-method";
     opts << "despeckle";
     opts << "dewarping";
     opts << "depth-perception";
@@ -381,6 +383,7 @@ CommandLine::setup()
     m_contentDeviation = fetchContentDeviation();
     m_orientation = fetchOrientation();
     m_threshold = fetchThreshold();
+    m_despeckleLevel = fetchDespeckleLevel();
     m_deskewAngle = fetchDeskewAngle();
     m_deskewMode = fetchDeskewMode();
     m_skewDeviation = fetchSkewDeviation();
@@ -519,6 +522,13 @@ CommandLine::printHelp()
     std::cout << "\t\t\t\t\t\t   left|right|top|bottom: that edge, wherever the point is);" << std::endl;
     std::cout << "\t\t\t\t\t\t   a point outside the box adds that ink to the box. Sets manual mode." << std::endl;
     std::cout << "\t\t\t\t\t\t   example: --content-snap=\"0100.jpg:L@1830,420:h;0101.jpg:R@95,2400\"" << std::endl;
+    std::cout << "\t--fill-zone=<file>[#<page>][:L|R]@<x>,<y>,<width>,<height>[:auto|#rrggbb][;...]" << std::endl;
+    std::cout << "\t\t\t\t\t\t-- adds a fill zone to the page, as the Fill Zones tab of the GUI does (Output);" << std::endl;
+    std::cout << "\t\t\t\t\t\t   the numbers are pixels of the scan file; default color: white;" << std::endl;
+    std::cout << "\t\t\t\t\t\t   auto: the color of the pixels around the zone" << std::endl;
+    std::cout << "\t\t\t\t\t\t   <file>: name, or path (relative to the project) when names repeat" << std::endl;
+    std::cout << "\t\t\t\t\t\t   :L|R: the half of a split image; #<page>: the page of a multi-page file, from 1" << std::endl;
+    std::cout << "\t\t\t\t\t\t   example: --fill-zone=\"0100.jpg:L@120,80,400,150;0101.jpg@95,2400,300,90:auto\"" << std::endl;
     std::cout << "\t--enable-auto-margins\t\t\t-- sets the margins to original ones (based on detected page or image size)" << std::endl;
     std::cout << "\t--margins=<number>\t\t\t-- sets left, top, right and bottom margins to same number." << std::endl;
     std::cout << "\t\t--margins-left=<number>" << std::endl;
@@ -559,6 +569,9 @@ CommandLine::printHelp()
     std::cout << "\t\t\t\t\t\t   --json-progress then gives grayscale_detected and chroma in the page_done lines." << std::endl;
     std::cout << "\t\t\t\t\t\t   --white-margins, --normalize-illumination and the layer options reset it, so give it again with them." << std::endl;
     std::cout << "\t--threshold=<n>\t\t\t\t-- n<0 thinner, n>0 thicker; default: 0" << std::endl;
+    std::cout << "\t--bw-method=<otsu|sauvola|wolf|window|bradley|grad|edgediv>" << std::endl;
+    std::cout << "\t\t\t\t\t\t-- black and white output: one threshold for the page (otsu) or a local one; default: otsu" << std::endl;
+    std::cout << "\t\t\t\t\t\t   a page with dewarping always uses otsu" << std::endl;
     std::cout << "\t--despeckle=<off|cautious|normal|aggressive>\n\t\t\t\t\t\t-- default: normal" << std::endl;
     std::cout << "\t--dewarping=<off|auto>\t\t\t-- default: off" << std::endl;
     std::cout << "\t--depth-perception=<1.0...3.0>\t\t-- default: 2.0" << std::endl;

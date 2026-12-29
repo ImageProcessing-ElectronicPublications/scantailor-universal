@@ -21,6 +21,7 @@
 #ifndef CONSOLEBATCH_H_
 #define CONSOLEBATCH_H_
 
+#include <QRectF>
 #include <QString>
 #include <QJsonObject>
 #include <map>
@@ -33,7 +34,9 @@
 #include "FilterResult.h"
 #include "OutputFileNameGenerator.h"
 #include "PageId.h"
+#include "filters/output/FillColorProperty.h"
 #include "PageInfo.h"
+#include "Zone.h"
 #include "PageSequence.h"
 #include "PageView.h"
 #include "ProjectPages.h"
@@ -72,6 +75,12 @@ public:
     void process();
     bool saveProject(QString const project_file);
     int pageCount() const;
+    // False when the run stopped early, because no page had an image that loads.
+    bool hasPagesLeft() const
+    {
+        return m_pagesLeft;
+    }
+
     int pageErrorCount() const
     {
         return m_pageErrors;
@@ -89,6 +98,7 @@ public:
 private:
     bool batch;
     bool debug;
+    bool m_pagesLeft = false;
     int m_pageErrors;
     int m_warnings;
     IntrusivePtr<FileNameDisambiguator> m_ptrDisambiguator;
@@ -107,6 +117,27 @@ private:
     void changeLayoutDirection(Qt::LayoutDirection direction);
 
     void parsePageFilter(QString const& value, bool split_in_run);
+
+    // The rectangle is in pixels of the scan file, as the project keeps the zones.
+    struct FillZoneRequest {
+        QString text;
+        QString fileName;
+        int filePage = 0;      // 0 for a file with one page
+        QChar side;            // 'L', 'R' or 0 (an image that is not split)
+        QRectF rect;
+        output::FillColorProperty color;
+
+        Zone zone() const;
+        bool matchesFile(ImageId const& image) const;
+        bool matches(PageId const& page) const;
+    };
+
+    void parseFillZones(QString const& value);
+
+    void addFillZones(std::set<PageId> const& pages);
+    void reportLostFillZones();
+
+    std::vector<FillZoneRequest> m_fillZones;
     std::set<PageId> selectedPages(PageSequence const& pages) const;
 
     void setupFilter(int idx, std::set<PageId> allPages);

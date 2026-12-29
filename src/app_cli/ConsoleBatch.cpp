@@ -91,6 +91,8 @@
 #include "filters/output/Settings.h"
 #include "filters/output/Params.h"
 #include "filters/output/OutputParams.h"
+#include "filters/output/FillZoneComparator.h"
+#include "zones/ZoneSet.h"
 #include "filters/output/Filter.h"
 #include "filters/output/Task.h"
 #include "filters/output/CacheDrivenTask.h"
@@ -493,6 +495,49 @@ isResourcePath(QString const& path)
     return path.startsWith(QLatin1Char(':'));
 }
 
+// Qt gives a cut JPEG file as a good image with a gray or an empty lower part, so only the file shows the loss.
+static bool
+isJpegCut(QString const& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    auto const byte = [&file]() {
+        char c = 0;
+        return file.getChar(&c) ? int(uchar(c)) : -1;
+    };
+    if (byte() != 0xFF || byte() != 0xD8) {
+        return false;
+    }
+    // The end mark of a thumbnail in the header is not the end of the image, so the search starts after the header.
+    for (;;) {
+        int marker = byte();
+        while (marker == 0xFF) {
+            marker = byte();
+        }
+        if (marker == 0xDA) {
+            break;
+        }
+        int const high = byte();
+        int const low = byte();
+        int const length = high * 256 + low;
+        if (marker < 0 || low < 0 || length < 2 || !file.seek(file.pos() + length - 2) || byte() != 0xFF) {
+            return file.atEnd();
+        }
+    }
+    // The end mark is almost always in the last bytes, so only a file without it there is read in full.
+    QByteArray const end_mark("\xFF\xD9", 2);
+    qint64 const tail = 1024 * 1024;
+    qint64 const image_start = file.pos();
+    file.seek(std::max(image_start, file.size() - tail));
+    if (file.readAll().contains(end_mark)) {
+        return false;
+    }
+    file.seek(image_start);
+    return !file.readAll().contains(end_mark);
+}
+
 void
 ConsoleBatch::checkImageFiles()
 {
@@ -528,6 +573,20 @@ ConsoleBatch::checkImageFiles()
             error = QStringLiteral("the image file cannot be read");
         }
         if (error.isEmpty()) {
+            if (isJpegCut(path)) {
+                ++m_warnings;
+                std::cerr << "Warning: The JPEG file has no end, so a part of the image is probably lost: "
+                          << native_path.toLocal8Bit().constData() << std::endl;
+                if (json) {
+                    QJsonObject ev;
+                    ev["event"] = QStringLiteral("warning");
+                    ev["warning"] = QStringLiteral("image_cut");
+                    ev["image"] = file.fileName();
+                    ev["image_path"] = native_path;
+                    ev["message"] = QStringLiteral("The JPEG file has no end, so a part of the image is probably lost.");
+                    printJsonLine(ev);
+                }
+            }
             continue;
         }
         ++bad_files;
@@ -756,6 +815,19 @@ ConsoleBatch::process()
         endFilterIdx = ef;
     }
 
+    if (cli.hasBwMethod()) {
+        // Check the name before the first filter, so that a typo does not stop a long run at its end.
+        bool known = false;
+        output::BlackWhiteOptions::parseThresholdMethod(cli.getBwMethod(), &known);
+        if (!known) {
+            throw std::runtime_error("Error: --bw-method must be otsu, sauvola, wolf, window, bradley, grad or edgediv.");
+        }
+    }
+
+    if (cli.hasDespeckle() && !cli.isDespeckleLevelKnown()) {
+        throw std::runtime_error("Error: --despeckle must be off, cautious, normal or aggressive.");
+    }
+
     int const split_idx = m_ptrStages->pageSplitFilterIdx();
     bool const split_in_run = startFilterIdx <= split_idx && endFilterIdx >= split_idx;
     // A load error ends the run early, but a missing preview is a note only when the user asked for a run without filter 4.
@@ -770,6 +842,14 @@ ConsoleBatch::process()
         changeLayoutDirection(cli.getLayoutDirection());
     }
 
+    if (cli.hasFillZone()) {
+        // A split in a later run makes new pages, and the zones of the whole image would be lost.
+        if (startFilterIdx > m_ptrStages->outputFilterIdx() || endFilterIdx < m_ptrStages->outputFilterIdx()) {
+            throw std::runtime_error("Error: --fill-zone needs filter 6 in the run.");
+        }
+        parseFillZones(cli.fillZone());
+    }
+
     // Stop before the filters write output or change settings, because these images will fail later.
     checkImageFiles();
 
@@ -781,6 +861,7 @@ ConsoleBatch::process()
         m_filterPages.clear();
     }
 
+    m_pagesLeft = true;
     if (startFilterIdx <= endFilterIdx) {
         // The automask and the thumbnails need the cache directory, and the GUI makes it at project load.
         Utils::maybeCreateCacheDir(m_outFileNameGen.outDir());
@@ -795,7 +876,18 @@ ConsoleBatch::process()
     LoadedImageCache image_cache(
         imageCacheBytes(cli, *m_ptrPages, *m_ptrStages->outputFilter()->getSettings(), threads)
     );
-    std::string load_error;
+    std::set<ImageId> failed_images;
+    int failed_pages = 0;
+    // A page without an image has no real parameters, and default ones would change the statistics of the other pages.
+    auto const loaded_pages = [&failed_images](PageSequence const& all) {
+        PageSequence loaded;
+        for (PageInfo const& page : all) {
+            if (failed_images.count(page.imageId()) == 0) {
+                loaded.append(page);
+            }
+        }
+        return loaded;
+    };
 
     // run filters
     for (int j = startFilterIdx; j <= endFilterIdx; j++) {
@@ -813,8 +905,9 @@ ConsoleBatch::process()
 
         // process pages
         PageSequence page_sequence = m_ptrPages->toPageSequence(PAGE_VIEW);
-        std::set<PageId> const selection = selectedPages(page_sequence);
-        setupFilter(j, selection);
+        std::set<PageId> const selection = selectedPages(loaded_pages(page_sequence));
+        // These two filters need no image for their options, and a repaired scan must have the options later.
+        setupFilter(j, j >= m_ptrStages->pageLayoutFilterIdx() ? selectedPages(page_sequence) : selection);
 
         // The JSON index is the position in the project pages of this stage, and a split in this run can change it.
         std::vector<PageInfo> pages;
@@ -830,6 +923,10 @@ ConsoleBatch::process()
             ++project_index;
         }
         int const num_pages = int(pages.size());
+        // An inserted empty page has no image, so it cannot show that a scan loaded.
+        int const num_scans = int(std::count_if(pages.begin(), pages.end(), [](PageInfo const& page) {
+            return !isResourcePath(page.imageId().filePath());
+        }));
         if (json) {
             QJsonObject ev;
             ev["event"] = QStringLiteral("stage_start");
@@ -841,7 +938,7 @@ ConsoleBatch::process()
 
         bool const auto_rotation = j == m_ptrStages->outputFilterIdx() && cli.isOutputRotationAuto();
         std::mutex mutex;
-        int failed_pages = 0;
+        int const failed_before = failed_pages;
         auto process_page = [&](int const page_index) {
             PageInfo const& page = pages[page_index];
             QJsonObject ev;
@@ -911,6 +1008,7 @@ ConsoleBatch::process()
                     std::cerr << " (page " << page.imageId().page() << ")";
                 }
                 std::cerr << std::endl;
+                failed_images.insert(page.imageId());
                 ++failed_pages;
                 ++m_pageErrors;
             }
@@ -934,10 +1032,10 @@ ConsoleBatch::process()
             printJsonLine(ev);
         };
         runPages(num_pages, threads, process_page);
-        if (failed_pages > 0) {
-            // The later filters need this filter on all pages, so the run ends here as with --end-filter.
-            load_error = "Error: " + std::to_string(failed_pages) + " page(s) failed because their images cannot be loaded.";
+        if (failed_pages > failed_before && failed_pages - failed_before == num_scans) {
+            // No page is left for the later filters, so the run ends here as with --end-filter.
             endFilterIdx = j;
+            m_pagesLeft = false;
             break;
         }
 
@@ -963,19 +1061,21 @@ ConsoleBatch::process()
     }
 
     // setup rest filters with params from cli
-    const std::set<PageId> select_all = selectedPages(m_ptrPages->toPageSequence(PAGE_VIEW));
+    PageSequence const all_pages = m_ptrPages->toPageSequence(PAGE_VIEW);
     for (int j = endFilterIdx + 1; j <= m_ptrStages->count(); j++) {
-        setupFilter(j, select_all);
+        setupFilter(j, selectedPages(j >= m_ptrStages->pageLayoutFilterIdx() ? all_pages : loaded_pages(all_pages)));
     }
 
+    reportLostFillZones();
+
     // update statistics for executed filters
-    PageSequence const project_pages = m_ptrPages->toPageSequence(PAGE_VIEW);
+    PageSequence const project_pages = loaded_pages(m_ptrPages->toPageSequence(PAGE_VIEW));
     for (int j = 0; j <= endFilterIdx; j++) {
         m_ptrStages->filterAt(j)->updateStatistics(project_pages);
     }
 
-    if (!load_error.empty()) {
-        throw PageLoadError(load_error);
+    if (failed_pages > 0) {
+        throw PageLoadError("Error: " + std::to_string(failed_pages) + " page(s) failed because their images cannot be loaded.");
     }
 }
 
@@ -2109,6 +2209,190 @@ ConsoleBatch::setupPageLayout(std::set<PageId> allPages)
     }
 }
 
+bool
+ConsoleBatch::FillZoneRequest::matchesFile(ImageId const& image) const
+{
+#ifdef _WIN32
+    Qt::CaseSensitivity const cs = Qt::CaseInsensitive;
+#else
+    Qt::CaseSensitivity const cs = Qt::CaseSensitive;
+#endif
+    // A path tells apart scans with the same name in different folders.
+    QString const path(QDir::fromNativeSeparators(image.filePath()));
+    return fileName.contains('/')
+           ? (path.compare(fileName, cs) == 0 || path.endsWith(QChar('/') + fileName, cs))
+           : fileName.compare(QFileInfo(path).fileName(), cs) == 0;
+}
+
+Zone
+ConsoleBatch::FillZoneRequest::zone() const
+{
+    PropertySet props;
+    *props.locateOrCreate<output::FillColorProperty>() = color;
+    QPolygonF polygon;
+    polygon << rect.topLeft() << rect.topRight() << rect.bottomRight() << rect.bottomLeft();
+    return Zone(SerializableSpline(polygon), props);
+}
+
+bool
+ConsoleBatch::FillZoneRequest::matches(PageId const& page) const
+{
+    // A zone on the wrong half or the wrong page of a file can hide print, so the entry must name them.
+    QChar const page_side = page.subPage() == PageId::LEFT_PAGE ? QChar('L')
+                            : page.subPage() == PageId::RIGHT_PAGE ? QChar('R') : QChar();
+    return matchesFile(page.imageId()) && filePage == page.imageId().page() && side == page_side;
+}
+
+void
+ConsoleBatch::parseFillZones(QString const& value)
+{
+    static QRegularExpression const rx(
+        "^(.+?)(?:#(\\d+))?(?::([LRlr]))?@([0-9.]+),([0-9.]+),([0-9.]+),([0-9.]+)(?::(auto|#[0-9A-Fa-f]{6}))?$"
+    );
+    std::set<ImageId> selected_images;
+    for (PageId const& id : selectedPages(m_ptrPages->toPageSequence(PAGE_VIEW))) {
+        selected_images.insert(id.imageId());
+    }
+    PageSequence const images = m_ptrPages->toPageSequence(IMAGE_VIEW);
+    QStringList bad;
+    m_fillZones.clear();
+    for (QString const& raw : value.split(';')) {
+        QString const item(raw.trimmed());
+        if (item.isEmpty()) {
+            continue;
+        }
+        QRegularExpressionMatch const m(rx.match(item));
+        if (!m.hasMatch()) {
+            bad << item + " (wrong format)";
+            continue;
+        }
+        double box[4] = { 0, 0, 0, 0 };
+        bool ok = true;
+        for (int i = 0; ok && i < 4; ++i) {
+            box[i] = m.captured(i + 4).toDouble(&ok);
+        }
+        if (!ok || box[2] <= 0 || box[3] <= 0) {
+            bad << item + " (wrong rectangle)";
+            continue;
+        }
+        FillZoneRequest req;
+        req.text = item;
+        req.fileName = QDir::cleanPath(QDir::fromNativeSeparators(m.captured(1)));
+        while (req.fileName.startsWith("../")) {
+            req.fileName.remove(0, 3);
+        }
+        req.filePage = m.captured(2).toInt();
+        req.side = m.captured(3).isEmpty() ? QChar() : m.captured(3).toUpper().at(0);
+        req.rect = QRectF(box[0], box[1], box[2], box[3]);
+        if (m.captured(8) == "auto") {
+            req.color.setAuto(true);
+        } else if (!m.captured(8).isEmpty()) {
+            req.color.setColor(QColor(m.captured(8)));
+        }
+
+        std::set<QString> files;
+        bool page_found = false;
+        bool page_selected = false;
+        bool rect_outside = false;
+        for (PageInfo const& page : images) {
+            ImageId const& image = page.imageId();
+            if (req.matchesFile(image)) {
+                files.insert(image.filePath());
+                if (req.filePage == image.page()) {
+                    page_found = true;
+                    page_selected = selected_images.count(image) != 0;
+                    // The size of a PDF page is not always in pixels.
+                    QSize const size(page.metadata().size());
+                    rect_outside = !size.isEmpty() && !image.filePath().endsWith(".pdf", Qt::CaseInsensitive)
+                                   && !req.rect.intersects(QRectF(QPointF(0, 0), size));
+                }
+            }
+        }
+        if (files.empty()) {
+            bad << item + " (no such image)";
+        } else if (files.size() > 1) {
+            bad << item + " (more than one image has this name; give a longer path)";
+        } else if (!page_found) {
+            bad << item + (req.filePage ? " (no such page in the file)" : " (the file has more pages; give #<page> after its name)");
+        } else if (!page_selected) {
+            bad << item + " (not in --pages)";
+        } else if (rect_outside) {
+            bad << item + " (the rectangle is outside the image)";
+        } else {
+            m_fillZones.push_back(req);
+        }
+    }
+    if (bad.isEmpty() && m_fillZones.empty()) {
+        bad << "the list is empty";
+    }
+    if (!bad.isEmpty()) {
+        throw std::runtime_error(("Error: --fill-zone: " + bad.join("; ")).toLocal8Bit().constData());
+    }
+}
+
+void
+ConsoleBatch::addFillZones(std::set<PageId> const& pages)
+{
+    IntrusivePtr<output::Settings> const settings(m_ptrStages->outputFilter()->getSettings());
+    for (FillZoneRequest const& req : m_fillZones) {
+        auto const page = std::find_if(pages.begin(), pages.end(), [&req](PageId const& id) {
+            return req.matches(id);
+        });
+        if (page == pages.end()) {
+            continue;
+        }
+        Zone const zone(req.zone());
+        ZoneSet zones(settings->fillZonesForPage(*page));
+        // The same command can run again on a saved project, and it must not add the zone a second time.
+        bool const exists = std::any_of(zones.begin(), zones.end(), [&zone](Zone const& old) {
+            return output::FillZoneComparator::equal(old, zone);
+        });
+        if (!exists) {
+            zones.add(zone);
+            settings->setFillZones(*page, zones);
+        }
+    }
+}
+
+void
+ConsoleBatch::reportLostFillZones()
+{
+    // A page split can run in any filter, and its new pages have no zones, so the CLI looks for the zones after the run.
+    IntrusivePtr<output::Settings> const settings(m_ptrStages->outputFilter()->getSettings());
+    PageSequence const pages = m_ptrPages->toPageSequence(PAGE_VIEW);
+    QStringList unused;
+    for (FillZoneRequest const& req : m_fillZones) {
+        Zone const zone(req.zone());
+        bool const kept = std::any_of(pages.begin(), pages.end(), [&](PageInfo const& page) {
+            if (!req.matches(page.id())) {
+                return false;
+            }
+            ZoneSet const zones(settings->fillZonesForPage(page.id()));
+            return std::any_of(zones.begin(), zones.end(), [&zone](Zone const& old) {
+                return output::FillZoneComparator::equal(old, zone);
+            });
+        });
+        if (!kept) {
+            unused << req.text;
+        }
+    }
+    if (unused.isEmpty()) {
+        return;
+    }
+    QString const message = "These --fill-zone entries are on no page. A split image needs :L or :R, and a whole image does not take them: "
+                            + unused.join("; ");
+    ++m_warnings;
+    std::cerr << "Warning: " << message.toLocal8Bit().constData() << std::endl;
+    if (CommandLine::get().isJsonProgress()) {
+        QJsonObject ev;
+        ev["event"] = QStringLiteral("warning");
+        ev["warning"] = QStringLiteral("fill_zone_not_used");
+        ev["zones"] = QJsonArray::fromStringList(unused);
+        ev["message"] = message;
+        printJsonLine(ev);
+    }
+}
+
 void
 ConsoleBatch::setupOutput(std::set<PageId> allPages)
 {
@@ -2195,8 +2479,20 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
         }
 
         if (cli.hasThreshold()) {
-            output::BlackWhiteOptions bwo;
+            // Default options would take the method of the page back to Otsu.
+            output::BlackWhiteOptions bwo(colorParams.blackWhiteOptions());
             bwo.setThresholdAdjustment(cli.getThreshold());
+            colorParams.setBlackWhiteOptions(bwo);
+        }
+
+        if (cli.hasBwMethod()) {
+            output::ThresholdFilter const method = output::BlackWhiteOptions::parseThresholdMethod(cli.getBwMethod());
+            output::BlackWhiteOptions bwo(colorParams.blackWhiteOptions());
+            bwo.setThresholdMethod(method);
+            // All pages of the run get the same result, also a page that had this method with manual values.
+            bwo.setThresholdManual(false);
+            bwo.setThresholdRadius(bwo.getThresholdDefaultRadius());
+            bwo.setThresholdCoef(bwo.getThresholdDefaultCoef());
             colorParams.setBlackWhiteOptions(bwo);
         }
 
@@ -2218,6 +2514,10 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
         }
 
         output->getSettings()->setParams(page, params);
+    }
+
+    if (cli.hasFillZone()) {
+        addFillZones(allPages);
     }
 
 }

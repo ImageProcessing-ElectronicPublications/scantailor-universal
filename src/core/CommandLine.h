@@ -257,6 +257,14 @@ public:
     {
         return m_options.value("content-snap");
     }
+    bool hasFillZone() const
+    {
+        return contains("fill-zone");
+    }
+    QString fillZone() const
+    {
+        return m_options.value("fill-zone");
+    }
     // Any of these options forces one DPI for all images.
     bool hasDpi() const
     {
@@ -339,9 +347,21 @@ public:
     {
         return contains("threshold") && !m_options["threshold"].isEmpty();
     }
+    bool hasBwMethod() const
+    {
+        return contains("bw-method");
+    }
+    QString getBwMethod() const
+    {
+        return m_options["bw-method"].toLower();
+    }
     bool hasDespeckle() const
     {
         return contains("despeckle") && !m_options["despeckle"].isEmpty();
+    }
+    bool isDespeckleLevelKnown() const
+    {
+        return m_options["despeckle"] == output::despeckleLevelToString(m_despeckleLevel);
     }
     bool hasDewarping() const
     {

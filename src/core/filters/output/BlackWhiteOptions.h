@@ -92,7 +92,7 @@ public:
         return m_thresholdCoef;
     }
 
-    void setThresholdCoef(float val)
+    void setThresholdCoef(double val)
     {
         m_thresholdCoef = val;
     }
@@ -104,6 +104,9 @@ public:
     bool operator==(BlackWhiteOptions const& other) const;
 
     bool operator!=(BlackWhiteOptions const& other) const;
+
+    // An unknown name gives T_OTSU, and "known" tells the caller.
+    static ThresholdFilter parseThresholdMethod(QString const& str, bool* known = nullptr);
 private:
     int m_thresholdAdjustment;
     int m_thresholdForegroundAdjustment;
@@ -111,8 +114,6 @@ private:
     bool m_thresholdManual;
     int m_thresholdRadius;
     double m_thresholdCoef;
-
-    static ThresholdFilter parseThresholdMethod(QString const& str);
 
     static QString formatThresholdMethod(ThresholdFilter type);
 };

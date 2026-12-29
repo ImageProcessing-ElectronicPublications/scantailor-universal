@@ -359,6 +359,10 @@ public:
     {
         return contains("despeckle") && !m_options["despeckle"].isEmpty();
     }
+    bool isDespeckleLevelKnown() const
+    {
+        return m_options["despeckle"] == output::despeckleLevelToString(m_despeckleLevel);
+    }
     bool hasDewarping() const
     {
         return contains("dewarping");

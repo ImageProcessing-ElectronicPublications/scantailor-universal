@@ -824,6 +824,10 @@ ConsoleBatch::process()
         }
     }
 
+    if (cli.hasDespeckle() && !cli.isDespeckleLevelKnown()) {
+        throw std::runtime_error("Error: --despeckle must be off, cautious, normal or aggressive.");
+    }
+
     int const split_idx = m_ptrStages->pageSplitFilterIdx();
     bool const split_in_run = startFilterIdx <= split_idx && endFilterIdx >= split_idx;
     // A load error ends the run early, but a missing preview is a note only when the user asked for a run without filter 4.
@@ -902,7 +906,8 @@ ConsoleBatch::process()
         // process pages
         PageSequence page_sequence = m_ptrPages->toPageSequence(PAGE_VIEW);
         std::set<PageId> const selection = selectedPages(loaded_pages(page_sequence));
-        setupFilter(j, selection);
+        // These two filters need no image for their options, and a repaired scan must have the options later.
+        setupFilter(j, j >= m_ptrStages->pageLayoutFilterIdx() ? selectedPages(page_sequence) : selection);
 
         // The JSON index is the position in the project pages of this stage, and a split in this run can change it.
         std::vector<PageInfo> pages;
@@ -918,6 +923,10 @@ ConsoleBatch::process()
             ++project_index;
         }
         int const num_pages = int(pages.size());
+        // An inserted empty page has no image, so it cannot show that a scan loaded.
+        int const num_scans = int(std::count_if(pages.begin(), pages.end(), [](PageInfo const& page) {
+            return !isResourcePath(page.imageId().filePath());
+        }));
         if (json) {
             QJsonObject ev;
             ev["event"] = QStringLiteral("stage_start");
@@ -1023,7 +1032,7 @@ ConsoleBatch::process()
             printJsonLine(ev);
         };
         runPages(num_pages, threads, process_page);
-        if (failed_pages > failed_before && failed_pages - failed_before == num_pages) {
+        if (failed_pages > failed_before && failed_pages - failed_before == num_scans) {
             // No page is left for the later filters, so the run ends here as with --end-filter.
             endFilterIdx = j;
             m_pagesLeft = false;
@@ -1052,9 +1061,9 @@ ConsoleBatch::process()
     }
 
     // setup rest filters with params from cli
-    const std::set<PageId> select_all = selectedPages(loaded_pages(m_ptrPages->toPageSequence(PAGE_VIEW)));
+    PageSequence const all_pages = m_ptrPages->toPageSequence(PAGE_VIEW);
     for (int j = endFilterIdx + 1; j <= m_ptrStages->count(); j++) {
-        setupFilter(j, select_all);
+        setupFilter(j, selectedPages(j >= m_ptrStages->pageLayoutFilterIdx() ? all_pages : loaded_pages(all_pages)));
     }
 
     reportLostFillZones();
@@ -2284,6 +2293,7 @@ ConsoleBatch::parseFillZones(QString const& value)
         std::set<QString> files;
         bool page_found = false;
         bool page_selected = false;
+        bool rect_outside = false;
         for (PageInfo const& page : images) {
             ImageId const& image = page.imageId();
             if (req.matchesFile(image)) {
@@ -2291,6 +2301,10 @@ ConsoleBatch::parseFillZones(QString const& value)
                 if (req.filePage == image.page()) {
                     page_found = true;
                     page_selected = selected_images.count(image) != 0;
+                    // The size of a PDF page is not always in pixels.
+                    QSize const size(page.metadata().size());
+                    rect_outside = !size.isEmpty() && !image.filePath().endsWith(".pdf", Qt::CaseInsensitive)
+                                   && !req.rect.intersects(QRectF(QPointF(0, 0), size));
                 }
             }
         }
@@ -2302,9 +2316,14 @@ ConsoleBatch::parseFillZones(QString const& value)
             bad << item + (req.filePage ? " (no such page in the file)" : " (the file has more pages; give #<page> after its name)");
         } else if (!page_selected) {
             bad << item + " (not in --pages)";
+        } else if (rect_outside) {
+            bad << item + " (the rectangle is outside the image)";
         } else {
             m_fillZones.push_back(req);
         }
+    }
+    if (bad.isEmpty() && m_fillZones.empty()) {
+        bad << "the list is empty";
     }
     if (!bad.isEmpty()) {
         throw std::runtime_error(("Error: --fill-zone: " + bad.join("; ")).toLocal8Bit().constData());
@@ -2469,14 +2488,12 @@ ConsoleBatch::setupOutput(std::set<PageId> allPages)
         if (cli.hasBwMethod()) {
             output::ThresholdFilter const method = output::BlackWhiteOptions::parseThresholdMethod(cli.getBwMethod());
             output::BlackWhiteOptions bwo(colorParams.blackWhiteOptions());
-            if (bwo.thresholdMethod() != method) {
-                bwo.setThresholdMethod(method);
-                // The radius and the coefficient of the old method are wrong for the new one.
-                bwo.setThresholdManual(false);
-                bwo.setThresholdRadius(bwo.getThresholdDefaultRadius());
-                bwo.setThresholdCoef(bwo.getThresholdDefaultCoef());
-                colorParams.setBlackWhiteOptions(bwo);
-            }
+            bwo.setThresholdMethod(method);
+            // All pages of the run get the same result, also a page that had this method with manual values.
+            bwo.setThresholdManual(false);
+            bwo.setThresholdRadius(bwo.getThresholdDefaultRadius());
+            bwo.setThresholdCoef(bwo.getThresholdDefaultCoef());
+            colorParams.setBlackWhiteOptions(bwo);
         }
 
         params.setColorParams(colorParams);
